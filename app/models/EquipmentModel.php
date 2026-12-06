@@ -8,6 +8,13 @@ use app\services\TableNames;
 use PDO;
 use PDOException;
 
+/**
+ * Un "equipment" est un type de matériel (ex. "Projecteur Epson").
+ * Les exemplaires physiques sont dans equipment_unit (voir EquipmentUnitModel).
+ * Les quantités sont donc CALCULÉES à partir des unités :
+ *   - total_quantity     = unités non RETIRE
+ *   - available_quantity = unités DISPONIBLE
+ */
 class EquipmentModel
 {
     private PDO $db;
@@ -15,6 +22,14 @@ class EquipmentModel
     public function __construct(PDO $db)
     {
         $this->db = $db;
+    }
+
+    private function quantityColumns(): string
+    {
+        return "(SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                 WHERE eu.id_equipment = e.id AND eu.status <> 'RETIRE') AS total_quantity,
+                (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                 WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE') AS available_quantity";
     }
 
     public function searchPaginated(
@@ -31,8 +46,10 @@ class EquipmentModel
             'id'                 => 'e.id',
             'name'               => 'e.name',
             'category_name'      => 'c.name',
-            'total_quantity'     => 'e.total_quantity',
-            'available_quantity' => 'e.available_quantity',
+            'purchase_date'      => 'e.purchase_date',
+            'purchase_price'     => 'e.purchase_price',
+            'total_quantity'     => 'total_quantity',
+            'available_quantity' => 'available_quantity',
         ];
         $orderCol = $allowedSort[$sortBy] ?? 'e.id';
         $orderDir = strtoupper($sortDir) === 'ASC' ? 'ASC' : 'DESC';
@@ -54,16 +71,19 @@ class EquipmentModel
             $params[':category_id'] = $categoryId;
         }
 
+        $availableExists = "EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                                    WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE')";
         if ($onlyAvailable === true) {
-            $where[] = "e.available_quantity > 0";
+            $where[] = $availableExists;
         } elseif ($onlyAvailable === false) {
-            $where[] = "e.available_quantity <= 0";
+            $where[] = "NOT $availableExists";
         }
 
         $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
         $countStmt = $this->db->prepare(
-            "SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . " e LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category $whereSql"
+            "SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . " e
+             LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category $whereSql"
         );
         $countStmt->execute($params);
         $total = (int) $countStmt->fetchColumn();
@@ -72,7 +92,7 @@ class EquipmentModel
         $page = max(1, $page);
         $offset = ($page - 1) * $perPage;
 
-        $sql = "SELECT e.*, c.name AS category_name
+        $sql = "SELECT e.*, c.name AS category_name, " . $this->quantityColumns() . "
                 FROM " . TableNames::EQUIPMENT . " e
                 LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category
                 $whereSql
@@ -100,7 +120,7 @@ class EquipmentModel
     {
         $archiveCond = $includeArchived ? '' : 'AND e.archived_at IS NULL';
         $stmt = $this->db->prepare(
-            "SELECT e.*, c.name AS category_name
+            "SELECT e.*, c.name AS category_name, " . $this->quantityColumns() . "
              FROM " . TableNames::EQUIPMENT . " e
              LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category
              WHERE e.id = :id $archiveCond"
@@ -110,61 +130,94 @@ class EquipmentModel
         return $row ?: null;
     }
 
-    public function create(string $name, int $totalQuantity, ?int $idCategory = null): int|false
-    {
-        $qty = max(1, $totalQuantity);
+    /** Crée l'équipement et, si $initialUnits > 0, autant d'unités (condition NEUF/BON, DISPONIBLE). */
+    public function create(
+        string $name,
+        ?string $purchaseDate = null,
+        ?float $purchasePrice = null,
+        ?int $idCategory = null,
+        int $initialUnits = 0,
+        string $unitCondition = 'BON'
+    ): int|false {
+        if ($purchasePrice !== null && $purchasePrice < 0) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare(
-                "INSERT INTO " . TableNames::EQUIPMENT . " (name, total_quantity, available_quantity, archived_at, id_category)
-                 VALUES (:name, :total_qty, :avail_qty, NULL, :id_category)"
+                "INSERT INTO " . TableNames::EQUIPMENT . " (name, purchase_date, purchase_price, id_category)
+                 VALUES (:name, :purchase_date, :purchase_price, :id_category)"
             );
             $stmt->execute([
-                ':name'        => trim($name),
-                ':total_qty'   => $qty,
-                ':avail_qty'   => $qty,
-                ':id_category' => $idCategory,
+                ':name'           => trim($name),
+                ':purchase_date'  => $purchaseDate ?: null,
+                ':purchase_price' => $purchasePrice,
+                ':id_category'    => $idCategory,
             ]);
-            return (int) $this->db->lastInsertId();
+            $equipmentId = (int) $this->db->lastInsertId();
+
+            if ($initialUnits > 0) {
+                $unitStmt = $this->db->prepare(
+                    "INSERT INTO " . TableNames::EQUIPMENT_UNIT . " (id_equipment, condition, status)
+                     VALUES (:id_equipment, :condition, 'DISPONIBLE')"
+                );
+                for ($i = 0; $i < $initialUnits; $i++) {
+                    $unitStmt->execute([':id_equipment' => $equipmentId, ':condition' => $unitCondition]);
+                }
+            }
+
+            $this->db->commit();
+            return $equipmentId;
         } catch (PDOException $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             return false;
         }
     }
 
-    public function update(int $id, string $name, int $totalQuantity, int $availableQuantity, ?int $idCategory = null): bool
-    {
-        if ($totalQuantity < 1 || $availableQuantity < 0 || $availableQuantity > $totalQuantity) {
+    public function update(
+        int $id,
+        string $name,
+        ?string $purchaseDate = null,
+        ?float $purchasePrice = null,
+        ?int $idCategory = null
+    ): bool {
+        if ($purchasePrice !== null && $purchasePrice < 0) {
             return false;
         }
 
         try {
             $stmt = $this->db->prepare(
                 "UPDATE " . TableNames::EQUIPMENT . "
-                 SET name = :name,
-                     total_quantity = :total_qty,
-                     available_quantity = :avail_qty,
-                     id_category = :id_category
+                 SET name = :name, purchase_date = :purchase_date,
+                     purchase_price = :purchase_price, id_category = :id_category
                  WHERE id = :id"
             );
             return $stmt->execute([
-                ':name'        => trim($name),
-                ':total_qty'   => $totalQuantity,
-                ':avail_qty'   => $availableQuantity,
-                ':id_category' => $idCategory,
-                ':id'          => $id,
+                ':name'           => trim($name),
+                ':purchase_date'  => $purchaseDate ?: null,
+                ':purchase_price' => $purchasePrice,
+                ':id_category'    => $idCategory,
+                ':id'             => $id,
             ]);
         } catch (PDOException $e) {
             return false;
         }
     }
 
+    /** Archive l'équipement, sauf si une de ses unités est actuellement empruntée. */
     public function archive(int $id): bool
     {
         $stmt = $this->db->prepare(
             "UPDATE " . TableNames::EQUIPMENT . "
              SET archived_at = CURRENT_TIMESTAMP
-             WHERE id = :id AND archived_at IS NULL"
+             WHERE id = :id AND archived_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                               WHERE eu.id_equipment = :id_check AND eu.status = 'EMPRUNTE')"
         );
-        return $stmt->execute([':id' => $id]) && $stmt->rowCount() > 0;
+        return $stmt->execute([':id' => $id, ':id_check' => $id]) && $stmt->rowCount() > 0;
     }
 
     public function restore(int $id): bool
@@ -181,11 +234,15 @@ class EquipmentModel
     {
         $stmt = $this->db->query(
             "SELECT
-                COUNT(*) AS total_equipments,
-                SUM(CASE WHEN archived_at IS NULL AND available_quantity > 0 THEN 1 ELSE 0 END) AS available_equipments,
-                SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END) AS archived_equipments,
-                COALESCE(SUM(CASE WHEN archived_at IS NULL THEN available_quantity ELSE 0 END), 0) AS total_available_units
-             FROM " . TableNames::EQUIPMENT
+                (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . ") AS total_equipments,
+                (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . " e
+                  WHERE e.archived_at IS NULL
+                    AND EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                                WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE')) AS available_equipments,
+                (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . " WHERE archived_at IS NOT NULL) AS archived_equipments,
+                (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                  INNER JOIN " . TableNames::EQUIPMENT . " e ON e.id = eu.id_equipment
+                  WHERE e.archived_at IS NULL AND eu.status = 'DISPONIBLE') AS total_available_units"
         );
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     }

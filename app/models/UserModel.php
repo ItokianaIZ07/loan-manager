@@ -17,9 +17,32 @@ class UserModel
         $this->db = $db;
     }
 
-    public function save(string $username, string $password, ?int $idRole = null): bool
+    private function baseSelect(): string
     {
-        if ($this->existsByUsername($username)) {
+        return "SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.phone, u.student_number,
+                       u.id_role, r.label AS role_label,
+                       u.id_department, d.name AS department_name,
+                       u.is_active, u.created_at
+                FROM " . TableNames::USER . " u
+                INNER JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
+                LEFT JOIN " . TableNames::DEPARTMENT . " d ON d.id = u.id_department";
+    }
+
+    public function save(
+        string $username,
+        string $email,
+        string $password,
+        string $firstName,
+        string $lastName,
+        ?string $phone = null,
+        ?string $studentNumber = null,
+        ?int $idRole = null,
+        ?int $idDepartment = null
+    ): int|false {
+        if ($this->existsByUsername($username) || $this->existsByEmail($email)) {
+            return false;
+        }
+        if ($studentNumber !== null && $studentNumber !== '' && $this->existsByStudentNumber($studentNumber)) {
             return false;
         }
 
@@ -27,36 +50,51 @@ class UserModel
             $roleStmt = $this->db->prepare("SELECT id FROM " . TableNames::ROLE . " WHERE label = 'member' LIMIT 1");
             $roleStmt->execute();
             $roleId = $roleStmt->fetchColumn();
-            $idRole = $roleId !== false ? (int) $roleId : null;
+            if ($roleId === false) {
+                return false; // id_role est NOT NULL
+            }
+            $idRole = (int) $roleId;
         }
 
         try {
             $stmt = $this->db->prepare(
-                "INSERT INTO " . TableNames::USER . " (username, password, id_role) VALUES (:username, :password, :id_role)"
+                "INSERT INTO " . TableNames::USER . "
+                    (username, email, password, first_name, last_name, phone, student_number, id_role, id_department)
+                 VALUES
+                    (:username, :email, :password, :first_name, :last_name, :phone, :student_number, :id_role, :id_department)"
             );
-            return $stmt->execute([
-                ':username' => trim($username),
-                ':password' => password_hash($password, PASSWORD_DEFAULT),
-                ':id_role'  => $idRole,
+            $stmt->execute([
+                ':username'       => trim($username),
+                ':email'          => trim($email),
+                ':password'       => password_hash($password, PASSWORD_DEFAULT),
+                ':first_name'     => trim($firstName),
+                ':last_name'      => trim($lastName),
+                ':phone'          => ($phone !== null && trim($phone) !== '') ? trim($phone) : null,
+                ':student_number' => ($studentNumber !== null && trim($studentNumber) !== '') ? trim($studentNumber) : null,
+                ':id_role'        => $idRole,
+                ':id_department'  => $idDepartment,
             ]);
+            return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
             return false;
         }
     }
 
-    public function verifyCredentials(string $username, string $password): ?array
+    /** Connexion par username ou email. Refuse les comptes désactivés. */
+    public function verifyCredentials(string $identifier, string $password): ?array
     {
         $stmt = $this->db->prepare(
-            "SELECT u.id, u.username, u.password, u.id_role, r.label AS role_label
+            "SELECT u.id, u.username, u.email, u.password, u.first_name, u.last_name,
+                    u.id_role, r.label AS role_label, u.id_department, u.is_active
              FROM " . TableNames::USER . " u
-             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
-             WHERE u.username = :username
+             INNER JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
+             WHERE (u.username = :identifier OR u.email = :identifier)
              LIMIT 1"
         );
-        $stmt->execute([':username' => trim($username)]);
+        $stmt->execute([':identifier' => trim($identifier)]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$user || !password_verify($password, $user['password'])) {
+        if (!$user || (int) $user['is_active'] !== 1 || !password_verify($password, $user['password'])) {
             return null;
         }
 
@@ -90,34 +128,67 @@ class UserModel
     {
         try {
             $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET username = :username WHERE id = :id");
+            return $stmt->execute([':username' => trim($username), ':id' => $userId]);
+        } catch (PDOException $e) {
+            return false;
+        }
+    }
+
+    public function updateProfile(
+        int $userId,
+        string $email,
+        string $firstName,
+        string $lastName,
+        ?string $phone,
+        ?string $studentNumber,
+        ?int $idDepartment
+    ): bool {
+        try {
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::USER . "
+                 SET email = :email, first_name = :first_name, last_name = :last_name,
+                     phone = :phone, student_number = :student_number, id_department = :id_department
+                 WHERE id = :id"
+            );
             return $stmt->execute([
-                ':username' => trim($username),
-                ':id'       => $userId,
+                ':email'          => trim($email),
+                ':first_name'     => trim($firstName),
+                ':last_name'      => trim($lastName),
+                ':phone'          => ($phone !== null && trim($phone) !== '') ? trim($phone) : null,
+                ':student_number' => ($studentNumber !== null && trim($studentNumber) !== '') ? trim($studentNumber) : null,
+                ':id_department'  => $idDepartment,
+                ':id'             => $userId,
             ]);
         } catch (PDOException $e) {
             return false;
         }
     }
 
+    public function updateRole(int $userId, int $idRole): bool
+    {
+        try {
+            $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET id_role = :id_role WHERE id = :id");
+            return $stmt->execute([':id_role' => $idRole, ':id' => $userId]);
+        } catch (PDOException $e) {
+            return false;
+        }
+    }
+
+    public function setActive(int $userId, bool $active): bool
+    {
+        $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET is_active = :active WHERE id = :id");
+        return $stmt->execute([':active' => $active ? 1 : 0, ':id' => $userId]);
+    }
+
     public function getAll(): array
     {
-        $stmt = $this->db->query(
-            "SELECT u.id, u.username, u.id_role, r.label AS role_label
-             FROM " . TableNames::USER . " u
-             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
-             ORDER BY u.id ASC"
-        );
+        $stmt = $this->db->query($this->baseSelect() . " ORDER BY u.id ASC");
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getById(int $id): ?array
     {
-        $stmt = $this->db->prepare(
-            "SELECT u.id, u.username, u.id_role, r.label AS role_label
-             FROM " . TableNames::USER . " u
-             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
-             WHERE u.id = :id"
-        );
+        $stmt = $this->db->prepare($this->baseSelect() . " WHERE u.id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -125,8 +196,24 @@ class UserModel
 
     public function existsByUsername(string $username): bool
     {
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::USER . " WHERE username = :username");
-        $stmt->execute([':username' => trim($username)]);
+        return $this->exists('username', trim($username));
+    }
+
+    public function existsByEmail(string $email): bool
+    {
+        return $this->exists('email', trim($email));
+    }
+
+    public function existsByStudentNumber(string $studentNumber): bool
+    {
+        return $this->exists('student_number', trim($studentNumber));
+    }
+
+    private function exists(string $column, string $value): bool
+    {
+        // $column est toujours une constante interne (jamais une entrée utilisateur)
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::USER . " WHERE $column = :value");
+        $stmt->execute([':value' => $value]);
         return (int) $stmt->fetchColumn() > 0;
     }
 }

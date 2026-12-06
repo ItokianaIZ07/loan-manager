@@ -52,10 +52,7 @@ class CategoryModel
     {
         try {
             $stmt = $this->db->prepare("UPDATE " . TableNames::CATEGORY . " SET name = :name WHERE id = :id");
-            return $stmt->execute([
-                ':name' => trim($name),
-                ':id'   => $id,
-            ]);
+            return $stmt->execute([':name' => trim($name), ':id' => $id]);
         } catch (PDOException $e) {
             return false;
         }
@@ -64,6 +61,7 @@ class CategoryModel
     public function delete(int $id): bool
     {
         try {
+            // ON DELETE SET NULL : les équipements de la catégorie ne sont pas supprimés
             $stmt = $this->db->prepare("DELETE FROM " . TableNames::CATEGORY . " WHERE id = :id");
             return $stmt->execute([':id' => $id]);
         } catch (PDOException $e) {

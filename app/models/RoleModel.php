@@ -34,7 +34,7 @@ class RoleModel
     public function getByLabel(string $label): ?array
     {
         $stmt = $this->db->prepare("SELECT id, label FROM " . TableNames::ROLE . " WHERE label = :label");
-        $stmt->execute([':label' => $label]);
+        $stmt->execute([':label' => trim($label)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }
@@ -47,6 +47,26 @@ class RoleModel
             return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
             return false;
+        }
+    }
+
+    public function update(int $id, string $label): bool
+    {
+        try {
+            $stmt = $this->db->prepare("UPDATE " . TableNames::ROLE . " SET label = :label WHERE id = :id");
+            return $stmt->execute([':label' => trim($label), ':id' => $id]);
+        } catch (PDOException $e) {
+            return false;
+        }
+    }
+
+    public function delete(int $id): bool
+    {
+        try {
+            $stmt = $this->db->prepare("DELETE FROM " . TableNames::ROLE . " WHERE id = :id");
+            return $stmt->execute([':id' => $id]);
+        } catch (PDOException $e) {
+            return false; // ON DELETE RESTRICT si des utilisateurs ont ce rôle
         }
     }
 }

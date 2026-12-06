@@ -8,7 +8,7 @@ use app\services\TableNames;
 use PDO;
 use PDOException;
 
-class StatusModel
+class RequestStatusModel
 {
     private PDO $db;
 
@@ -19,13 +19,13 @@ class StatusModel
 
     public function getAll(): array
     {
-        $stmt = $this->db->query("SELECT id, name FROM " . TableNames::STATUS . " ORDER BY id ASC");
+        $stmt = $this->db->query("SELECT id, name FROM " . TableNames::REQUEST_STATUS . " ORDER BY id ASC");
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getById(int $id): ?array
     {
-        $stmt = $this->db->prepare("SELECT id, name FROM " . TableNames::STATUS . " WHERE id = :id");
+        $stmt = $this->db->prepare("SELECT id, name FROM " . TableNames::REQUEST_STATUS . " WHERE id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -33,7 +33,7 @@ class StatusModel
 
     public function getByName(string $name): ?array
     {
-        $stmt = $this->db->prepare("SELECT id, name FROM " . TableNames::STATUS . " WHERE name = :name");
+        $stmt = $this->db->prepare("SELECT id, name FROM " . TableNames::REQUEST_STATUS . " WHERE name = :name");
         $stmt->execute([':name' => trim($name)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -42,7 +42,7 @@ class StatusModel
     public function create(string $name): int|false
     {
         try {
-            $stmt = $this->db->prepare("INSERT INTO " . TableNames::STATUS . " (name) VALUES (:name)");
+            $stmt = $this->db->prepare("INSERT INTO " . TableNames::REQUEST_STATUS . " (name) VALUES (:name)");
             $stmt->execute([':name' => trim($name)]);
             return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
