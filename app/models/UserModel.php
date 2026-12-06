@@ -2,6 +2,9 @@
 
 namespace app\models;
 
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
 use PDO;
 use PDOException;
 
@@ -21,7 +24,7 @@ class UserModel
         }
 
         if ($idRole === null) {
-            $roleStmt = $this->db->prepare("SELECT id FROM role WHERE label = 'member' LIMIT 1");
+            $roleStmt = $this->db->prepare("SELECT id FROM " . TableNames::ROLE . " WHERE label = 'member' LIMIT 1");
             $roleStmt->execute();
             $roleId = $roleStmt->fetchColumn();
             $idRole = $roleId !== false ? (int) $roleId : null;
@@ -29,7 +32,7 @@ class UserModel
 
         try {
             $stmt = $this->db->prepare(
-                "INSERT INTO user (username, password, id_role) VALUES (:username, :password, :id_role)"
+                "INSERT INTO " . TableNames::USER . " (username, password, id_role) VALUES (:username, :password, :id_role)"
             );
             return $stmt->execute([
                 ':username' => trim($username),
@@ -45,8 +48,8 @@ class UserModel
     {
         $stmt = $this->db->prepare(
             "SELECT u.id, u.username, u.password, u.id_role, r.label AS role_label
-             FROM user u
-             LEFT JOIN role r ON r.id = u.id_role
+             FROM " . TableNames::USER . " u
+             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
              WHERE u.username = :username
              LIMIT 1"
         );
@@ -64,7 +67,7 @@ class UserModel
     public function updatePassword(int $userId, string $newPassword): bool
     {
         try {
-            $stmt = $this->db->prepare("UPDATE user SET password = :password WHERE id = :id");
+            $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET password = :password WHERE id = :id");
             return $stmt->execute([
                 ':password' => password_hash($newPassword, PASSWORD_DEFAULT),
                 ':id'       => $userId,
@@ -76,7 +79,7 @@ class UserModel
 
     public function verifyCurrentPassword(int $userId, string $plainPassword): bool
     {
-        $stmt = $this->db->prepare("SELECT password FROM user WHERE id = :id");
+        $stmt = $this->db->prepare("SELECT password FROM " . TableNames::USER . " WHERE id = :id");
         $stmt->execute([':id' => $userId]);
         $hash = $stmt->fetchColumn();
 
@@ -86,7 +89,7 @@ class UserModel
     public function updateUsername(int $userId, string $username): bool
     {
         try {
-            $stmt = $this->db->prepare("UPDATE user SET username = :username WHERE id = :id");
+            $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET username = :username WHERE id = :id");
             return $stmt->execute([
                 ':username' => trim($username),
                 ':id'       => $userId,
@@ -100,8 +103,8 @@ class UserModel
     {
         $stmt = $this->db->query(
             "SELECT u.id, u.username, u.id_role, r.label AS role_label
-             FROM user u
-             LEFT JOIN role r ON r.id = u.id_role
+             FROM " . TableNames::USER . " u
+             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
              ORDER BY u.id ASC"
         );
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -111,8 +114,8 @@ class UserModel
     {
         $stmt = $this->db->prepare(
             "SELECT u.id, u.username, u.id_role, r.label AS role_label
-             FROM user u
-             LEFT JOIN role r ON r.id = u.id_role
+             FROM " . TableNames::USER . " u
+             LEFT JOIN " . TableNames::ROLE . " r ON r.id = u.id_role
              WHERE u.id = :id"
         );
         $stmt->execute([':id' => $id]);
@@ -122,7 +125,7 @@ class UserModel
 
     public function existsByUsername(string $username): bool
     {
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM user WHERE username = :username");
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::USER . " WHERE username = :username");
         $stmt->execute([':username' => trim($username)]);
         return (int) $stmt->fetchColumn() > 0;
     }

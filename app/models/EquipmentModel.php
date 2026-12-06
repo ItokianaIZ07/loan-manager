@@ -2,6 +2,9 @@
 
 namespace app\models;
 
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
 use PDO;
 use PDOException;
 
@@ -60,7 +63,7 @@ class EquipmentModel
         $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
         $countStmt = $this->db->prepare(
-            "SELECT COUNT(*) FROM equipment e LEFT JOIN category c ON c.id = e.id_category $whereSql"
+            "SELECT COUNT(*) FROM " . TableNames::EQUIPMENT . " e LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category $whereSql"
         );
         $countStmt->execute($params);
         $total = (int) $countStmt->fetchColumn();
@@ -70,8 +73,8 @@ class EquipmentModel
         $offset = ($page - 1) * $perPage;
 
         $sql = "SELECT e.*, c.name AS category_name
-                FROM equipment e
-                LEFT JOIN category c ON c.id = e.id_category
+                FROM " . TableNames::EQUIPMENT . " e
+                LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category
                 $whereSql
                 ORDER BY $orderCol $orderDir
                 LIMIT :limit OFFSET :offset";
@@ -98,8 +101,8 @@ class EquipmentModel
         $archiveCond = $includeArchived ? '' : 'AND e.archived_at IS NULL';
         $stmt = $this->db->prepare(
             "SELECT e.*, c.name AS category_name
-             FROM equipment e
-             LEFT JOIN category c ON c.id = e.id_category
+             FROM " . TableNames::EQUIPMENT . " e
+             LEFT JOIN " . TableNames::CATEGORY . " c ON c.id = e.id_category
              WHERE e.id = :id $archiveCond"
         );
         $stmt->execute([':id' => $id]);
@@ -112,7 +115,7 @@ class EquipmentModel
         $qty = max(1, $totalQuantity);
         try {
             $stmt = $this->db->prepare(
-                "INSERT INTO equipment (name, total_quantity, available_quantity, archived_at, id_category)
+                "INSERT INTO " . TableNames::EQUIPMENT . " (name, total_quantity, available_quantity, archived_at, id_category)
                  VALUES (:name, :total_qty, :avail_qty, NULL, :id_category)"
             );
             $stmt->execute([
@@ -135,7 +138,7 @@ class EquipmentModel
 
         try {
             $stmt = $this->db->prepare(
-                "UPDATE equipment
+                "UPDATE " . TableNames::EQUIPMENT . "
                  SET name = :name,
                      total_quantity = :total_qty,
                      available_quantity = :avail_qty,
@@ -157,7 +160,7 @@ class EquipmentModel
     public function archive(int $id): bool
     {
         $stmt = $this->db->prepare(
-            "UPDATE equipment
+            "UPDATE " . TableNames::EQUIPMENT . "
              SET archived_at = CURRENT_TIMESTAMP
              WHERE id = :id AND archived_at IS NULL"
         );
@@ -167,7 +170,7 @@ class EquipmentModel
     public function restore(int $id): bool
     {
         $stmt = $this->db->prepare(
-            "UPDATE equipment
+            "UPDATE " . TableNames::EQUIPMENT . "
              SET archived_at = NULL
              WHERE id = :id AND archived_at IS NOT NULL"
         );
@@ -182,7 +185,7 @@ class EquipmentModel
                 SUM(CASE WHEN archived_at IS NULL AND available_quantity > 0 THEN 1 ELSE 0 END) AS available_equipments,
                 SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END) AS archived_equipments,
                 COALESCE(SUM(CASE WHEN archived_at IS NULL THEN available_quantity ELSE 0 END), 0) AS total_available_units
-             FROM equipment"
+             FROM " . TableNames::EQUIPMENT
         );
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     }

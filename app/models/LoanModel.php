@@ -2,6 +2,9 @@
 
 namespace app\models;
 
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
 use PDO;
 use Throwable;
 
@@ -41,7 +44,7 @@ class LoanModel
 
         $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
-        $countStmt = $this->db->prepare("SELECT COUNT(*) FROM loan l $whereSql");
+        $countStmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::LOAN . " l $whereSql");
         $countStmt->execute($params);
         $total = (int) $countStmt->fetchColumn();
 
@@ -54,10 +57,10 @@ class LoanModel
                     u.username,
                     e.name AS equipment_name,
                     s.name AS status_name
-                FROM loan l
-                INNER JOIN user u ON u.id = l.id_user
-                INNER JOIN equipment e ON e.id = l.id_equipment
-                INNER JOIN status s ON s.id = l.id_status
+                FROM " . TableNames::LOAN . " l
+                INNER JOIN " . TableNames::USER . " u ON u.id = l.id_user
+                INNER JOIN " . TableNames::EQUIPMENT . " e ON e.id = l.id_equipment
+                INNER JOIN " . TableNames::STATUS . " s ON s.id = l.id_status
                 $whereSql
                 ORDER BY l.created_at DESC, l.id DESC
                 LIMIT :limit OFFSET :offset";
@@ -88,10 +91,10 @@ class LoanModel
                 e.name AS equipment_name,
                 e.available_quantity,
                 s.name AS status_name
-             FROM loan l
-             INNER JOIN user u ON u.id = l.id_user
-             INNER JOIN equipment e ON e.id = l.id_equipment
-             INNER JOIN status s ON s.id = l.id_status
+             FROM " . TableNames::LOAN . " l
+             INNER JOIN " . TableNames::USER . " u ON u.id = l.id_user
+             INNER JOIN " . TableNames::EQUIPMENT . " e ON e.id = l.id_equipment
+             INNER JOIN " . TableNames::STATUS . " s ON s.id = l.id_status
              WHERE l.id = :id"
         );
         $stmt->execute([':id' => $id]);
@@ -112,9 +115,9 @@ class LoanModel
                 l.created_at,
                 u.username,
                 s.name AS status_name
-             FROM loan l
-             INNER JOIN user u ON u.id = l.id_user
-             INNER JOIN status s ON s.id = l.id_status
+             FROM " . TableNames::LOAN . " l
+             INNER JOIN " . TableNames::USER . " u ON u.id = l.id_user
+             INNER JOIN " . TableNames::STATUS . " s ON s.id = l.id_status
              WHERE l.id_equipment = :id_equipment
              ORDER BY l.created_at DESC"
         );
@@ -139,7 +142,7 @@ class LoanModel
 
         try {
             $stockStmt = $this->db->prepare(
-                "UPDATE equipment
+                "UPDATE " . TableNames::EQUIPMENT . "
                  SET available_quantity = available_quantity - :qty
                  WHERE id = :id_equipment
                    AND archived_at IS NULL
@@ -157,7 +160,7 @@ class LoanModel
             }
 
             $insertStmt = $this->db->prepare(
-                "INSERT INTO loan (id_equipment, id_user, id_status, quantity, reason, borrowed_at, due_at)
+                "INSERT INTO " . TableNames::LOAN . " (id_equipment, id_user, id_status, quantity, reason, borrowed_at, due_at)
                  VALUES (:id_equipment, :id_user, :id_status, :quantity, :reason, :borrowed_at, :due_at)"
             );
             $insertStmt->execute([
@@ -188,8 +191,8 @@ class LoanModel
         try {
             $stmt = $this->db->prepare(
                 "SELECT l.id_equipment, l.quantity, s.name AS current_status
-                 FROM loan l
-                 INNER JOIN status s ON s.id = l.id_status
+                 FROM " . TableNames::LOAN . " l
+                 INNER JOIN " . TableNames::STATUS . " s ON s.id = l.id_status
                  WHERE l.id = :id"
             );
             $stmt->execute([':id' => $loanId]);
@@ -214,14 +217,14 @@ class LoanModel
             
             if ($wasHoldingStock && !$willHoldStock) {
                 $restoreStmt = $this->db->prepare(
-                    "UPDATE equipment
+                    "UPDATE " . TableNames::EQUIPMENT . "
                      SET available_quantity = MIN(total_quantity, available_quantity + :qty)
                      WHERE id = :id_equipment"
                 );
                 $restoreStmt->execute([':qty' => $qty, ':id_equipment' => $eqId]);
             } elseif (!$wasHoldingStock && $willHoldStock) {
                 $takeStmt = $this->db->prepare(
-                    "UPDATE equipment
+                    "UPDATE " . TableNames::EQUIPMENT . "
                      SET available_quantity = available_quantity - :qty
                      WHERE id = :id_equipment AND available_quantity >= :qty_check"
                 );
@@ -233,7 +236,7 @@ class LoanModel
             }
 
             $updStmt = $this->db->prepare(
-                "UPDATE loan
+                "UPDATE " . TableNames::LOAN . "
                  SET id_status = :id_status,
                      returned_at = COALESCE(:returned_at, returned_at)
                  WHERE id = :id"
@@ -274,8 +277,8 @@ class LoanModel
                 SUM(CASE WHEN s.name = 'returned' THEN 1 ELSE 0 END) AS returned_loans,
                 SUM(CASE WHEN s.name = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_loans,
                 SUM(CASE WHEN s.name != 'returned' AND s.name != 'cancelled' AND datetime(l.due_at) < datetime('now') THEN 1 ELSE 0 END) AS late_loans
-             FROM loan l
-             INNER JOIN status s ON s.id = l.id_status
+             FROM " . TableNames::LOAN . " l
+             INNER JOIN " . TableNames::STATUS . " s ON s.id = l.id_status
              $whereSql"
         );
         $stmt->execute($params);

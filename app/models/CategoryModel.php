@@ -2,6 +2,9 @@
 
 namespace app\models;
 
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
 use PDO;
 use PDOException;
 
@@ -18,8 +21,8 @@ class CategoryModel
     {
         $stmt = $this->db->query(
             "SELECT c.id, c.name, COUNT(e.id) AS equipment_count
-             FROM category c
-             LEFT JOIN equipment e ON e.id_category = c.id AND e.archived_at IS NULL
+             FROM " . TableNames::CATEGORY . " c
+             LEFT JOIN " . TableNames::EQUIPMENT . " e ON e.id_category = c.id AND e.archived_at IS NULL
              GROUP BY c.id, c.name
              ORDER BY c.name ASC"
         );
@@ -28,7 +31,7 @@ class CategoryModel
 
     public function getById(int $id): ?array
     {
-        $stmt = $this->db->prepare("SELECT id, name FROM category WHERE id = :id");
+        $stmt = $this->db->prepare("SELECT id, name FROM " . TableNames::CATEGORY . " WHERE id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -37,7 +40,7 @@ class CategoryModel
     public function create(string $name): int|false
     {
         try {
-            $stmt = $this->db->prepare("INSERT INTO category (name) VALUES (:name)");
+            $stmt = $this->db->prepare("INSERT INTO " . TableNames::CATEGORY . " (name) VALUES (:name)");
             $stmt->execute([':name' => trim($name)]);
             return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
@@ -48,7 +51,7 @@ class CategoryModel
     public function update(int $id, string $name): bool
     {
         try {
-            $stmt = $this->db->prepare("UPDATE category SET name = :name WHERE id = :id");
+            $stmt = $this->db->prepare("UPDATE " . TableNames::CATEGORY . " SET name = :name WHERE id = :id");
             return $stmt->execute([
                 ':name' => trim($name),
                 ':id'   => $id,
@@ -61,7 +64,7 @@ class CategoryModel
     public function delete(int $id): bool
     {
         try {
-            $stmt = $this->db->prepare("DELETE FROM category WHERE id = :id");
+            $stmt = $this->db->prepare("DELETE FROM " . TableNames::CATEGORY . " WHERE id = :id");
             return $stmt->execute([':id' => $id]);
         } catch (PDOException $e) {
             return false;

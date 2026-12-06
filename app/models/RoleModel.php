@@ -2,6 +2,9 @@
 
 namespace app\models;
 
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
 use PDO;
 use PDOException;
 
@@ -16,13 +19,13 @@ class RoleModel
 
     public function getAll(): array
     {
-        $stmt = $this->db->query("SELECT id, label FROM role ORDER BY id ASC");
+        $stmt = $this->db->query("SELECT id, label FROM " . TableNames::ROLE . " ORDER BY id ASC");
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getById(int $id): ?array
     {
-        $stmt = $this->db->prepare("SELECT id, label FROM role WHERE id = :id");
+        $stmt = $this->db->prepare("SELECT id, label FROM " . TableNames::ROLE . " WHERE id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -30,7 +33,7 @@ class RoleModel
 
     public function getByLabel(string $label): ?array
     {
-        $stmt = $this->db->prepare("SELECT id, label FROM role WHERE label = :label");
+        $stmt = $this->db->prepare("SELECT id, label FROM " . TableNames::ROLE . " WHERE label = :label");
         $stmt->execute([':label' => $label]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -39,7 +42,7 @@ class RoleModel
     public function create(string $label): int|false
     {
         try {
-            $stmt = $this->db->prepare("INSERT INTO role (label) VALUES (:label)");
+            $stmt = $this->db->prepare("INSERT INTO " . TableNames::ROLE . " (label) VALUES (:label)");
             $stmt->execute([':label' => trim($label)]);
             return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
