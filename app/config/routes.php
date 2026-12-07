@@ -1,6 +1,7 @@
 <?php
 
 use app\controllers\AuthController;
+use App\Controllers\DashboardController;
 use app\controllers\EquipmentController;
 use app\controllers\LoanController;
 use app\controllers\UserController;
@@ -23,7 +24,8 @@ $router->group('', function (Router $router) use ($app) {
             $app->redirect('/dashboard');
             return;
         }
-        $app->render('login', ['error' => null]);
+        $controller = new AuthController($app, $db);
+        $controller->login();
     });
 
     $router->get('/login', function () use ($app, $db) {
@@ -31,17 +33,23 @@ $router->group('', function (Router $router) use ($app) {
             $app->redirect('/dashboard');
             return;
         }
-        $app->render('login', ['error' => null]);
+        $app->redirect('/');
     });
 
     $router->post('/login', function () use ($app, $db) {
+        session_start();
         $controller = new AuthController($app, $db);
-        $controller->login();
+        $controller->authenticate();
+    });
+
+    $router->get('/register', function () use ($app, $db) {
+        $controller = new AuthController($app, $db);
+        $controller->register();
     });
 
     $router->post('/register', function () use ($app, $db) {
         $controller = new AuthController($app, $db);
-        $controller->register();
+        $controller->store();
     });
 
     $router->post('/logout', function () use ($app, $db) {
@@ -54,9 +62,9 @@ $router->group('', function (Router $router) use ($app) {
     // Tableau de bord (tout utilisateur connecté)
     // =========================================================================
     $router->get('/dashboard', function () use ($app, $db) {
-        $user = AuthGuard::requireAuth($db);
-        $controller = new EquipmentController($app, $db);
-        $controller->dashboard($user);
+        AuthGuard::requireAuth($db);
+        $controller = new DashboardController($app, $db);
+        $controller->index();
     });
 
     // =========================================================================
@@ -210,6 +218,11 @@ $router->group('', function (Router $router) use ($app) {
             $user = AuthGuard::requireRole($db, 'admin');
             (new LoanController($app, $db))->changeStatus((int) $id, $user);
         });
+    });
+
+    $app->map('notFound', function() use ($app){
+        $app->response()->status(404);
+        render_page('errors/404.php', ['title' => 'Page introuvable'], 'layouts/auth.php');
     });
 
 }, [SecurityHeadersMiddleware::class]);
