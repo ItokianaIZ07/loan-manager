@@ -5,6 +5,7 @@ namespace app\middlewares;
 
 use flight\Engine;
 use Tracy\Debugger;
+use app\services\NavigationTrail;
 
 class SecurityHeadersMiddleware
 {
@@ -40,6 +41,11 @@ class SecurityHeadersMiddleware
             ->header('X-Content-Type-Options', 'nosniff')
             ->header('X-Frame-Options', 'DENY')
             ->header('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+		NavigationTrail::record(
+		$_SERVER['REQUEST_URI'] ?? '/',
+		$_SERVER['REQUEST_METHOD'] ?? 'GET'
+        );
 		// $nonce = $this->app->get('csp_nonce');
 
 		// // development mode to execute Tracy debug bar CSS

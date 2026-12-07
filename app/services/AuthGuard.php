@@ -64,7 +64,7 @@ class AuthGuard
     public static function requireRole(PDO $db, string ...$allowedRoles): array
     {
         $user = self::requireAuth($db);
-        $role = $user['role'] ?? '';
+        $role = $user['role_label'] ?? '';
 
         if (!in_array($role, $allowedRoles, true)) {
             Flight::response()->status(403);
