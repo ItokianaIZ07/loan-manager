@@ -37,7 +37,7 @@ $router->group('', function (Router $router) use ($app) {
     });
 
     $router->post('/login', function () use ($app, $db) {
-        session_start();
+        // session_start();
         $controller = new AuthController($app, $db);
         $controller->authenticate();
     });
@@ -126,8 +126,8 @@ $router->group('', function (Router $router) use ($app) {
 
         // Formulaire d'ajout d'un matériel (admin)
         $router->get('/create', function () use ($app, $db) {
-            $user = AuthGuard::requireRole($db, 'admin');
-            (new EquipmentController($app, $db))->createForm($user);
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new EquipmentController($app, $db))->create();
         });
 
         // Création d'un matériel (admin)
