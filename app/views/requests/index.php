@@ -1,0 +1,4 @@
+<section class="page-heading"><div><p class="eyebrow">SUIVI</p><h1>Mes demandes</h1><p class="subtitle">Consultez l'état de vos demandes de prêt.</p></div><a class="btn btn-primary" href="/requests/create">＋ Nouvelle demande</a></section>
+<section class="panel"><div class="table-scroll"><table><thead><tr><th>RÉFÉRENCE</th><th>DATE</th><th>ÉQUIPEMENTS</th><th>RETOUR PRÉVU</th><th>STATUT</th><th></th></tr></thead><tbody>
+<?php foreach ($requests as $request): ?><tr><td>#<?= (int)$request['id'] ?></td><td><?= e($request['date']) ?></td><td><?= e($request['items']) ?></td><td><?= e($request['return']) ?></td><td><span class="status <?= e(strtolower($request['status'])) ?>"><?= e($request['status']) ?></span></td><td><a class="row-link" href="/requests/<?= (int)$request['id'] ?>">Détails →</a></td></tr><?php endforeach; ?>
+</tbody></table></div></section>
