@@ -131,9 +131,9 @@ $router->group('', function (Router $router) use ($app) {
         });
 
         // Création d'un matériel (admin)
-        $router->post('', function () use ($app, $db) {
-            $user = AuthGuard::requireRole($db, 'admin');
-            (new EquipmentController($app, $db))->store($user);
+        $router->post('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new EquipmentController($app, $db))->store();
         });
 
         // Fiche détail d'un matériel + historique des prêts
