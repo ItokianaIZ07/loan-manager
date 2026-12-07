@@ -1,0 +1,4 @@
+<section class="page-heading"><div><p class="eyebrow">VALIDATION</p><h1>Demandes à traiter</h1><p class="subtitle">Examinez les demandes et vérifiez la disponibilité du parc matériel.</p></div></section>
+<section class="panel"><div class="table-scroll"><table><thead><tr><th>DEMANDEUR</th><th>MATÉRIEL DEMANDÉ</th><th>DATE SOUHAITÉE</th><th>STATUT</th><th>DÉCISION</th></tr></thead><tbody>
+<?php foreach ($requests as $request): ?><tr><td><?= e($request['person']) ?></td><td><?= e($request['equipment']) ?></td><td><?= e($request['date']) ?></td><td><span class="status pending"><?= e($request['status']) ?></span></td><td><form class="inline-actions" action="/admin/requests/<?= (int)$request['id'] ?>/decision" method="post"><button class="action-small approve" name="decision" value="ACCEPTEE">Accepter</button><button class="action-small deny" name="decision" value="REFUSEE">Refuser</button></form></td></tr><?php endforeach; ?>
+</tbody></table></div></section>
