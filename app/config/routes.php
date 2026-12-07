@@ -1,59 +1,215 @@
 <?php
 
-use app\controllers\FormationController;
+use app\controllers\AuthController;
+use app\controllers\EquipmentController;
+use app\controllers\LoanController;
+use app\controllers\UserController;
 use app\middlewares\SecurityHeadersMiddleware;
+use app\services\AuthGuard;
 use flight\Engine;
 use flight\net\Router;
 
-/** 
- * @var Router $router 
+/**
+ * @var Router $router
  * @var Engine $app
+ * @var PDO $db
  */
 
-// This wraps all routes in the group with the SecurityHeadersMiddleware
-$router->group('', function(Router $router) use ($app) {
+$router->group('', function (Router $router) use ($app, $db) {
 
-    // $router->get('/', [ UserController::class, 'getTrajets' ]);
-    // $router->get('/', function() use($app){
-    //     $app->render('login', []);
-    // });
-
-    // $router->post('/register', function() use($app){
-    //     $username = $_POST["username"];
-    //     $email = $_POST["email"];
-    //     $password = $_POST["password"];
-    //     $confirm = $_POST["confirm_password"];
-    //     if($confirm !== $password){
-    //         $app->redirect("/");
-    //     }
-    //     $server_response = UserController::addUser($username,$email,$password);
-    //     if($server_response == "ok"){
-    //         $id = UserController::getIdOf($username)[0]["id"];
-    //         var_dump($id);
-    //         $app->redirect("/messages/$id");
-    //     }else{  
-    //         $app->redirect("/");
-    //     }
-    // });
-    
-    // $router->get('/messages/@id', function($id) use ($app){
-    //     $listUsers = UserController::getUsers();
-    //     $app->render('messages', [
-    //         "id"=>$id,
-    //         "users"=>$listUsers
-    //     ]);
-    // });
-    $router->get('/', function() use ($app){
-        $app->render("index");
+    $router->get('/', function () use ($app, $db) {
+        $user = AuthGuard::currentUser($db, false);
+        if ($user) {
+            $app->redirect('/dashboard');
+            return;
+        }
+        $app->render('login', ['error' => null]);
     });
 
-    $router->group('/api', function() use ($router, $app) {
-        $router->get('/formations', function() use($app){
-            FormationController::findAll();
+    $router->get('/login', function () use ($app, $db) {
+        if (AuthGuard::currentUser($db, false)) {
+            $app->redirect('/dashboard');
+            return;
+        }
+        $app->render('login', ['error' => null]);
+    });
+
+    $router->post('/login', function () use ($app, $db) {
+        $controller = new AuthController($app, $db);
+        $controller->login();
+    });
+
+    $router->post('/register', function () use ($app, $db) {
+        $controller = new AuthController($app, $db);
+        $controller->register();
+    });
+
+    $router->post('/logout', function () use ($app, $db) {
+        AuthGuard::requireAuth($db);
+        $controller = new AuthController($app, $db);
+        $controller->logout();
+    });
+
+    // =========================================================================
+    // Tableau de bord (tout utilisateur connecté)
+    // =========================================================================
+    $router->get('/dashboard', function () use ($app, $db) {
+        $user = AuthGuard::requireAuth($db);
+        $controller = new EquipmentController($app, $db);
+        $controller->dashboard($user);
+    });
+
+    // =========================================================================
+    // CRUD Personnes / Utilisateurs (gestion réservée à l'admin)
+    // =========================================================================
+    $router->group('/users', function (Router $router) use ($app, $db) {
+        // Liste des personnes
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->index($user);
         });
-        $router->post('/formations', function(){
-            FormationController::save(file_get_contents("php://input"));
+
+        // Formulaire création d'une personne
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->createForm($user);
+        });
+
+        // Enregistrement d'une nouvelle personne
+        $router->post('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->store($user);
+        });
+
+        // Détail d'une personne
+        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->show((int) $id, $user);
+        });
+
+        // Formulaire modification d'une personne
+        $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->editForm((int) $id, $user);
+        });
+
+        // Mise à jour d'une personne (POST pour compatibilité formulaires HTML standards)
+        $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->update((int) $id, $user);
+        });
+
+        // Suppression d'une personne
+        $router->post('/@id:[0-9]+/delete', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new UserController($app, $db))->delete((int) $id, $user);
         });
     });
 
-})/*, [ SecurityHeadersMiddleware::class ])*/;
+    // =========================================================================
+    // CRUD Matériels (lecture pour connectés, création/édition/archivage admin)
+    // =========================================================================
+    $router->group('/equipments', function (Router $router) use ($app, $db) {
+        // Catalogue / Liste paginée, filtrée et triée
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new EquipmentController($app, $db))->index($user);
+        });
+
+        // Formulaire d'ajout d'un matériel (admin)
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->createForm($user);
+        });
+
+        // Création d'un matériel (admin)
+        $router->post('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->store($user);
+        });
+
+        // Fiche détail d'un matériel + historique des prêts
+        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new EquipmentController($app, $db))->show((int) $id, $user);
+        });
+
+        // Formulaire de modification d'un matériel (admin)
+        $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->editForm((int) $id, $user);
+        });
+
+        // Mise à jour d'un matériel (admin)
+        $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->update((int) $id, $user);
+        });
+
+        // Archivage logique d'un matériel (admin)
+        $router->post('/@id:[0-9]+/archive', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->archive((int) $id, $user);
+        });
+
+        // Restauration d'un matériel archivé (admin)
+        $router->post('/@id:[0-9]+/restore', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new EquipmentController($app, $db))->restore((int) $id, $user);
+        });
+    });
+
+    // =========================================================================
+    // CRUD Prêts (tous connectés pour leurs prêts ; validation/retour admin)
+    // =========================================================================
+    $router->group('/loans', function (Router $router) use ($app, $db) {
+        // Liste des prêts (ses propres prêts pour 'member', tous pour 'admin')
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->index($user);
+        });
+
+        // Formulaire de demande de prêt
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->createForm($user);
+        });
+
+        // Enregistrement d'une demande de prêt (avec transaction & idempotency_key)
+        $router->post('', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->store($user);
+        });
+
+        // Détail d'un prêt (vérification de propriété dans le contrôleur si 'member')
+        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->show((int) $id, $user);
+        });
+
+        // Formulaire d'édition d'un prêt (admin ou propriétaire si encore en attente)
+        $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->editForm((int) $id, $user);
+        });
+
+        // Mise à jour d'un prêt / changement de statut (validation, retour, annulation)
+        $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->update((int) $id, $user);
+        });
+
+        // Annulation d'un prêt (propriétaire ou admin)
+        $router->post('/@id:[0-9]+/cancel', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->cancel((int) $id, $user);
+        });
+
+        // Validation / passage en statut actif ou rendu (réservé à l'admin)
+        $router->post('/@id:[0-9]+/status', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'admin');
+            (new LoanController($app, $db))->changeStatus((int) $id, $user);
+        });
+    });
+
+}, [SecurityHeadersMiddleware::class]);
