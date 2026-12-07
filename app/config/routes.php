@@ -12,11 +12,11 @@ use flight\net\Router;
 /**
  * @var Router $router
  * @var Engine $app
- * @var PDO $db
  */
 
-$router->group('', function (Router $router) use ($app, $db) {
-
+$router->group('', function (Router $router) use ($app) {
+    $db = Flight::db();
+    
     $router->get('/', function () use ($app, $db) {
         $user = AuthGuard::currentUser($db, false);
         if ($user) {
