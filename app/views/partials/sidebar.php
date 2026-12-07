@@ -29,12 +29,12 @@ $links = $isAdmin ? [
         <?php endforeach; ?>
     </nav>
     <div class="sidebar-bottom">
-        <div class="help-card">
+        <!-- <div class="help-card">
             <div class="help-icon">?</div>
             <strong>Besoin d'aide ?</strong>
             <p>Contactez le responsable du matériel pour toute question.</p>
             <a class="text-button" href="mailto:materiel@universite.mg">Contacter le support →</a>
-        </div>
+        </div> -->
         <div class="profile-mini">
             <span class="avatar"><?= e(strtoupper(substr(($currentUser['first_name'] ?? 'U'), 0, 1))) ?></span>
             <span class="profile-copy">
