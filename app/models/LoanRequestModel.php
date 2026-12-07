@@ -1,0 +1,193 @@
+<?php
+
+namespace app\models;
+
+require_once __DIR__ . '/../services/TableNames.php';
+
+use app\services\TableNames;
+use PDO;
+use Throwable;
+
+class LoanRequestModel
+{
+    private PDO $db;
+
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
+    }
+
+    public function searchPaginated(
+        ?int $userId = null,
+        ?int $statusId = null,
+        int $page = 1,
+        int $perPage = 10
+    ): array {
+        $where = [];
+        $params = [];
+
+        if ($userId !== null && $userId > 0) {
+            $where[] = "r.id_user = :id_user";
+            $params[':id_user'] = $userId;
+        }
+
+        if ($statusId !== null && $statusId > 0) {
+            $where[] = "r.id_status = :id_status";
+            $params[':id_status'] = $statusId;
+        }
+
+        $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+        $countStmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST . " r $whereSql");
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        $perPage = max(1, min(100, $perPage));
+        $page = max(1, $page);
+        $offset = ($page - 1) * $perPage;
+
+        $sql = "SELECT r.*,
+                       u.username, u.first_name, u.last_name,
+                       s.name AS status_name,
+                       (SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST_ITEM . " ri WHERE ri.id_request = r.id) AS item_count
+                FROM " . TableNames::LOAN_REQUEST . " r
+                INNER JOIN " . TableNames::USER . " u ON u.id = r.id_user
+                INNER JOIN " . TableNames::REQUEST_STATUS . " s ON s.id = r.id_status
+                $whereSql
+                ORDER BY r.requested_at DESC, r.id DESC
+                LIMIT :limit OFFSET :offset";
+
+        $stmt = $this->db->prepare($sql);
+        foreach ($params as $key => $val) {
+            $stmt->bindValue($key, $val);
+        }
+        $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'items'       => $stmt->fetchAll(PDO::FETCH_ASSOC),
+            'total'       => $total,
+            'page'        => $page,
+            'per_page'    => $perPage,
+            'total_pages' => (int) ceil($total / $perPage),
+        ];
+    }
+
+    public function getById(int $id): ?array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT r.*, u.username, u.first_name, u.last_name, u.email,
+                    s.name AS status_name
+             FROM " . TableNames::LOAN_REQUEST . " r
+             INNER JOIN " . TableNames::USER . " u ON u.id = r.id_user
+             INNER JOIN " . TableNames::REQUEST_STATUS . " s ON s.id = r.id_status
+             WHERE r.id = :id"
+        );
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Crée une demande et ses lignes en une transaction.
+     * @param array $items liste de ['id_equipment' => int, 'quantity' => int]
+     */
+    public function create(
+        int $userId,
+        int $pendingStatusId,
+        string $reason,
+        string $desiredBorrowDate,
+        string $expectedReturnDate,
+        array $items
+    ): int|false {
+        if ($expectedReturnDate <= $desiredBorrowDate || trim($reason) === '' || empty($items)) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare(
+                "INSERT INTO " . TableNames::LOAN_REQUEST . "
+                    (id_user, id_status, reason, desired_borrow_date, expected_return_date)
+                 VALUES (:id_user, :id_status, :reason, :desired, :expected)"
+            );
+            $stmt->execute([
+                ':id_user'   => $userId,
+                ':id_status' => $pendingStatusId,
+                ':reason'    => trim($reason),
+                ':desired'   => $desiredBorrowDate,
+                ':expected'  => $expectedReturnDate,
+            ]);
+            $requestId = (int) $this->db->lastInsertId();
+
+            $itemStmt = $this->db->prepare(
+                "INSERT INTO " . TableNames::LOAN_REQUEST_ITEM . " (id_request, id_equipment, quantity)
+                 VALUES (:id_request, :id_equipment, :quantity)
+                 ON CONFLICT (id_request, id_equipment) DO UPDATE SET quantity = quantity + excluded.quantity"
+            );
+            foreach ($items as $item) {
+                $qty = (int) ($item['quantity'] ?? 1);
+                $eqId = (int) ($item['id_equipment'] ?? 0);
+                if ($qty < 1 || $eqId < 1) {
+                    throw new \InvalidArgumentException('Ligne de demande invalide');
+                }
+                $itemStmt->execute([
+                    ':id_request'   => $requestId,
+                    ':id_equipment' => $eqId,
+                    ':quantity'     => $qty,
+                ]);
+            }
+
+            $this->db->commit();
+            return $requestId;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            return false;
+        }
+    }
+
+    public function updateStatus(int $id, int $statusId, ?string $rejectionReason = null): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE " . TableNames::LOAN_REQUEST . "
+             SET id_status = :id_status, rejection_reason = :rejection_reason
+             WHERE id = :id"
+        );
+        return $stmt->execute([
+            ':id_status'        => $statusId,
+            ':rejection_reason' => ($rejectionReason !== null && trim($rejectionReason) !== '') ? trim($rejectionReason) : null,
+            ':id'               => $id,
+        ]);
+    }
+
+    /** Rejette une demande avec un motif (obligatoire). */
+    public function reject(int $id, int $rejectedStatusId, string $rejectionReason): bool
+    {
+        if (trim($rejectionReason) === '') {
+            return false;
+        }
+        return $this->updateStatus($id, $rejectedStatusId, $rejectionReason);
+    }
+
+    public function hasLoan(int $id): bool
+    {
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::LOAN . " WHERE id_request = :id");
+        $stmt->execute([':id' => $id]);
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    public function getDashboardStats(): array
+    {
+        $stmt = $this->db->query(
+            "SELECT s.name AS status_name, COUNT(r.id) AS total
+             FROM " . TableNames::REQUEST_STATUS . " s
+             LEFT JOIN " . TableNames::LOAN_REQUEST . " r ON r.id_status = s.id
+             GROUP BY s.id, s.name
+             ORDER BY s.id ASC"
+        );
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
