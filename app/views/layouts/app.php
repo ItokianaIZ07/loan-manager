@@ -1,3 +1,6 @@
+<?php
+$cspNonce = $cspNonce ?? (\Flight::app()->get('csp_nonce') ?? '');
+?>
 <!doctype html>
 <html lang="fr">
 <head>
@@ -21,6 +24,6 @@
         <?php require __DIR__ . '/../partials/footer.php'; ?>
     </div>
 </div>
-<script src="/assets/js/app.js"></script>
+<script src="/assets/js/app.js" nonce="<?= e($cspNonce) ?>"></script>
 </body>
 </html>
