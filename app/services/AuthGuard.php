@@ -3,6 +3,7 @@
 namespace app\services;
 
 use app\models\UserModel;
+use Exception;
 use Flight;
 use PDO;
 
@@ -19,7 +20,16 @@ class AuthGuard
     {
         self::startSession();
 
-        $userId = $_SESSION['user_id'] ?? null;
+        $userConnected = $_SESSION['user'] ?? null;
+
+        if($userConnected == null){
+            return null;
+        }
+
+
+        $userId = $userConnected['id'] ?? null;
+
+
         if (!is_int($userId) && !ctype_digit((string) $userId)) {
             return null;
         }
@@ -32,15 +42,12 @@ class AuthGuard
                 unset($_SESSION['user_id'], $_SESSION['user_role']);
                 return null;
             }
-            $_SESSION['user_role'] = $user['role_label'] ?? 'member';
+            $_SESSION['user'] = $user;
+
             return $user;
         }
 
-        return [
-            'id'         => $userId,
-            'username'   => $_SESSION['username'] ?? '',
-            'role_label' => $_SESSION['user_role'] ?? 'member',
-        ];
+        return $userConnected;
     }
 
     public static function requireAuth(PDO $db): array
@@ -57,7 +64,7 @@ class AuthGuard
     public static function requireRole(PDO $db, string ...$allowedRoles): array
     {
         $user = self::requireAuth($db);
-        $role = $user['role_label'] ?? '';
+        $role = $user['role'] ?? '';
 
         if (!in_array($role, $allowedRoles, true)) {
             Flight::response()->status(403);
