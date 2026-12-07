@@ -2,8 +2,19 @@
 declare(strict_types=1);
 namespace App\Controllers;
 
+use flight\Engine;
+use PDO;
+
 class EquipmentController
 {
+    private Engine $app;
+    private PDO $db;
+
+    public function __construct($app, $db){
+        $this->db = $db;
+        $this->app = $app;
+    }
+
     private function sample(): array
     {
         return [
@@ -15,7 +26,7 @@ class EquipmentController
     }
 
     public function index(): void
-    {
+    {   
         render_page('equipment/index.php', [
             'title'=>'Catalogue des équipements', 'pageHeading'=>'Catalogue',
             'currentUser'=>current_user(), 'equipments'=>$this->sample(),

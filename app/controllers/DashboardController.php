@@ -2,8 +2,20 @@
 declare(strict_types=1);
 namespace App\Controllers;
 
+use flight\Engine;
+use PDO;
+
 class DashboardController
 {
+
+    private Engine $app;
+    private PDO $db;
+
+    public function __construct($app, $db){
+        $this->app = $app;
+        $this->db = $db;
+    }
+
     public function index(): void
     {
         $data = [
