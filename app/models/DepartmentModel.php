@@ -63,7 +63,7 @@ class DepartmentModel
                 ':name'        => trim($name),
                 ':description' => $description !== null ? trim($description) : null,
                 ':id'          => $id,
-            ]);
+            ]) && $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }

@@ -4,6 +4,7 @@ use app\controllers\AuthController;
 use App\Controllers\DashboardController;
 use app\controllers\EquipmentController;
 use app\controllers\LoanController;
+use App\Controllers\ManagementController;
 use App\Controllers\RequestController;
 use App\Controllers\ReturnController;
 use app\controllers\UserController;
@@ -156,6 +157,11 @@ $router->group('', function (Router $router) use ($app) {
             (new EquipmentController($app, $db))->addUnits((int) $id);
         });
 
+        $router->post('/@id:[0-9]+/stock', function (string $id) use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new EquipmentController($app, $db))->adjustStock((int) $id);
+        });
+
         $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
             AuthGuard::requireStaff($db);
             (new EquipmentController($app, $db))->editForm((int) $id);
@@ -262,6 +268,31 @@ $router->group('', function (Router $router) use ($app) {
         $router->post('', function () use ($app, $db) {
             $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new ReturnController($app, $db))->store($user);
+        });
+    });
+
+    // =========================================================================
+    // Corrections des données métier (responsable matériel + admin)
+    // =========================================================================
+    $router->group('/management', function (Router $router) use ($app, $db) {
+        $router->get('', function () use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new ManagementController($app, $db))->index();
+        });
+
+        $router->get('/@entity', function (string $entity) use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new ManagementController($app, $db))->records($entity);
+        });
+
+        $router->get('/@entity/@id:[0-9]+/edit', function (string $entity, string $id) use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new ManagementController($app, $db))->editForm($entity, (int) $id);
+        });
+
+        $router->post('/@entity/@id:[0-9]+/update', function (string $entity, string $id) use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new ManagementController($app, $db))->update($entity, (int) $id);
         });
     });
 

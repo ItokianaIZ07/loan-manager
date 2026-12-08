@@ -15,6 +15,7 @@
                     <th>DATE</th>
                     <th>EMPRUNTEUR</th>
                     <th>ÉQUIPEMENT(S)</th>
+                    <th></th>
                 </tr>
             </thead>
             <tbody><?php foreach ($returns as $item): ?>
@@ -24,10 +25,11 @@
                         <td><?= e($item['date']) ?></td>
                         <td><?= e($item['received_by']) ?></td>
                         <td><?= e($item['items']) ?></td>
+                        <td><a class="row-link" href="/management/return-record/<?= (int) $item['id'] ?>/edit">Corriger →</a></td>
                     </tr><?php endforeach; ?>
                 <?php if (empty($returns)): ?>
                     <tr>
-                        <td colspan="5">Aucun retour enregistré.</td>
+                        <td colspan="6">Aucun retour enregistré.</td>
                     </tr><?php endif; ?>
             </tbody>
         </table>

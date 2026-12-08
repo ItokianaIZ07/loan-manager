@@ -21,16 +21,6 @@ class EquipmentController
         $this->app = $app;
     }
 
-    private function sample(): array
-    {
-        return [
-            ['id' => 1, 'name' => 'Ordinateur portable HP ProBook', 'category_name' => 'Informatique', 'available_quantity' => 8, 'total_quantity' => 12, 'description' => 'Ordinateur portable destiné aux travaux pratiques et aux présentations.', 'icon' => '💻'],
-            ['id' => 2, 'name' => 'Vidéoprojecteur Epson', 'category_name' => 'Audiovisuel', 'available_quantity' => 4, 'total_quantity' => 6, 'description' => 'Vidéoprojecteur pour les cours, réunions et soutenances.', 'icon' => '📽️'],
-            ['id' => 3, 'name' => 'Appareil photo Canon', 'category_name' => 'Audiovisuel', 'available_quantity' => 2, 'total_quantity' => 3, 'description' => 'Appareil photo numérique pour les activités pédagogiques.', 'icon' => '📷'],
-            ['id' => 4, 'name' => 'Microphone sans fil', 'category_name' => 'Sonorisation', 'available_quantity' => 5, 'total_quantity' => 5, 'description' => 'Microphone pour conférences et événements universitaires.', 'icon' => '🎙️']
-        ];
-    }
-
     public function index(): void
     {
         $search = trim((string) ($_GET['search'] ?? ''));
@@ -151,6 +141,43 @@ class EquipmentController
         $this->app->redirect('/equipments/' . $id);
     }
 
+    public function adjustStock(int $id): void
+    {
+        $equipmentModel = new EquipmentModel($this->db);
+        $equipment = $equipmentModel->getById($id);
+        if (!$equipment) {
+            $this->app->halt(404, 'Équipement introuvable ou archivé');
+            return;
+        }
+
+        $rawTarget = $_POST['target_quantity'] ?? null;
+        $target = \is_scalar($rawTarget) ? filter_var((string) $rawTarget, FILTER_VALIDATE_INT) : false;
+        $condition = \is_string($_POST['condition'] ?? null) ? $_POST['condition'] : '';
+        if ($target === false || $target < 0 || $target > 10000 ||
+            !\in_array($condition, ['NEUF', 'BON'], true)) {
+            $_SESSION['flash_error'] = 'Saisissez un total cible entre 0 et 10000 et un état valide.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+
+        $unitModel = new EquipmentUnitModel($this->db);
+        $counts = $unitModel->countByStatus($id);
+        $borrowed = (int) ($counts['EMPRUNTE'] ?? 0);
+        if ($target < $borrowed) {
+            $_SESSION['flash_error'] = 'Le total cible ne peut pas être inférieur aux exemplaires actuellement empruntés.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+        if (!$unitModel->reconcileStock($id, $target, $condition)) {
+            $_SESSION['flash_error'] = 'Le stock n’a pas été modifié : la réduction dépasse les exemplaires disponibles pouvant être retirés.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+
+        $_SESSION['flash_success'] = 'Le stock a été ajusté au total cible de ' . $target . ' exemplaire(s).';
+        $this->app->redirect('/equipments/' . $id);
+    }
+
     private function resolveCategoryIcon(?string $categoryName): string
     {
         return match (strtolower(trim((string) $categoryName))) {
@@ -207,30 +234,92 @@ class EquipmentController
         $this->app->redirect('/equipments');
     }
 
-    public function edit(int $id): void
+    public function editForm(int $id): void
     {
-        $item = array_values(array_filter($this->sample(), fn($x) => $x['id'] === $id))[0] ?? null;
-        render_page('equipment/edit.php', ['title' => 'Modifier un équipement', 'pageHeading' => 'Modifier', 'currentUser' => current_user(), 'equipment' => $item ?? ['id' => $id, 'name' => '', 'category_name' => '', 'description' => '']]);
+        $equipment = (new EquipmentModel($this->db))->getById($id, true);
+        if (!$equipment) {
+            $this->app->halt(404, 'Équipement introuvable');
+            return;
+        }
+
+        render_page('equipment/edit.php', [
+            'title' => 'Modifier un équipement',
+            'pageHeading' => 'Modifier un équipement',
+            'currentUser' => current_user(),
+            'equipment' => $equipment,
+            'categories' => (new CategoryModel($this->db))->getAll(),
+        ]);
     }
 
-    // public function update(int $id): void
-    // {
-    //     // TODO : mettre à jour l'équipement avec une requête préparée.
-    //     Flight::redirect('/equipments/' . $id);
-    // }
-
-    public function units(): void
+    public function update(int $id): void
     {
+        $name = \is_string($_POST['name'] ?? null) ? trim($_POST['name']) : '';
+        $rawCategory = $_POST['id_category'] ?? '';
+        $categoryId = $rawCategory === ''
+            ? null
+            : (\is_scalar($rawCategory) ? filter_var((string) $rawCategory, FILTER_VALIDATE_INT) : false);
+        $purchaseDate = \is_string($_POST['purchase_date'] ?? null) ? trim($_POST['purchase_date']) : '';
+        $rawPrice = $_POST['purchase_price'] ?? '';
+        $price = $rawPrice === '' ? null : (is_scalar($rawPrice) && is_numeric((string) $rawPrice) ? (float) $rawPrice : false);
+
+        $date = $purchaseDate === '' ? null : \DateTimeImmutable::createFromFormat('!Y-m-d', $purchaseDate);
+        if ($name === '' || strlen($name) > 200 ||
+            ($categoryId !== null && ($categoryId === false || $categoryId < 1)) ||
+            ($purchaseDate !== '' && ($date === false || $date->format('Y-m-d') !== $purchaseDate)) ||
+            $price === false || ($price !== null && $price < 0) ||
+            !(new EquipmentModel($this->db))->update(
+                $id,
+                $name,
+                $purchaseDate !== '' ? $purchaseDate : null,
+                $price,
+                $categoryId
+            )) {
+            $_SESSION['flash_error'] = 'Vérifiez les informations de l’équipement.';
+            $this->app->redirect('/equipments/' . $id . '/edit');
+            return;
+        }
+
+        $_SESSION['flash_success'] = 'L’équipement a été mis à jour.';
+        $this->app->redirect('/equipments/' . $id);
+    }
+
+    public function units(int $id): void
+    {
+        $equipmentModel = new EquipmentModel($this->db);
+        $equipment = $equipmentModel->getById($id, true);
+        if (!$equipment) {
+            $this->app->halt(404, 'Équipement introuvable');
+            return;
+        }
+
         render_page('equipment/units.php', [
             'title' => 'Inventaire des exemplaires',
             'pageHeading' => 'Inventaire',
             'currentUser' => current_user(),
-            'units' => [
-                ['code' => 'PC-001', 'equipment' => 'Ordinateur HP ProBook', 'condition' => 'BON', 'status' => 'DISPONIBLE'],
-                ['code' => 'PC-002', 'equipment' => 'Ordinateur HP ProBook', 'condition' => 'BON', 'status' => 'EMPRUNTE'],
-                ['code' => 'VP-001', 'equipment' => 'Vidéoprojecteur Epson', 'condition' => 'NEUF', 'status' => 'DISPONIBLE'],
-                ['code' => 'AP-001', 'equipment' => 'Appareil photo Canon', 'condition' => 'ENDOMMAGE', 'status' => 'MAINTENANCE']
-            ]
+            'equipment' => $equipment,
+            'units' => (new EquipmentUnitModel($this->db))->getByEquipmentId($id),
         ], 'layouts/admin.php');
+    }
+
+    public function archive(int $id): void
+    {
+        if (!(new EquipmentModel($this->db))->archive($id)) {
+            $_SESSION['flash_error'] = 'L’équipement ne peut pas être archivé tant qu’un exemplaire est emprunté.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+        $_SESSION['flash_success'] = 'L’équipement a été archivé.';
+        $this->app->redirect('/equipments/' . $id);
+    }
+
+    public function restore(int $id): void
+    {
+        if (!(new EquipmentModel($this->db))->restore($id)) {
+            $_SESSION['flash_error'] = 'L’équipement n’a pas pu être restauré.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+        $_SESSION['flash_success'] = 'L’équipement a été restauré.';
+        $this->app->redirect('/equipments/' . $id);
     }
 }

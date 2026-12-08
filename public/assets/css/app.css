@@ -97,6 +97,7 @@ a {
 .nav-menu {
   display: grid;
   gap: 5px;
+  overflow-y: auto;
 }
 .nav-link {
   height: 44px;
@@ -1230,6 +1231,7 @@ tbody tr:last-child td {
 }
 
 .stock-add-form {
+    display: flex;
     align-items: flex-end;
     flex-wrap: wrap;
     flex: 1 1 100%;
@@ -1241,10 +1243,56 @@ tbody tr:last-child td {
     background: var(--bg);
 }
 
+.stock-adjust-form {
+    flex-basis: 100%;
+}
+
+.stock-adjust-form small {
+    flex: 1 1 100%;
+    color: var(--muted);
+    font-size: 10px;
+}
+
 .stock-add-form .field {
     flex: 0 1 150px;
     min-width: 110px;
     margin: 0;
+}
+
+.management-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+}
+
+.management-card {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    color: var(--ink);
+    text-decoration: none;
+    background: #fff;
+}
+
+.management-card:hover {
+    border-color: #9ab5f4;
+}
+
+.management-card > span:not(.row-link) {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.management-notice {
+    margin: 0 0 16px;
+    padding: 10px 12px;
+    border: 1px solid #f1d59d;
+    border-radius: 7px;
+    color: #765314;
+    background: #fff9eb;
+    font-size: 11px;
 }
 
 .stock-add-form .field input,

@@ -133,6 +133,81 @@ class EquipmentUnitModel
         }
     }
 
+    public function reconcileStock(int $equipmentId, int $targetQuantity, string $condition = 'BON'): bool
+    {
+        if ($equipmentId < 1 || $targetQuantity < 0 || $targetQuantity > 10000 ||
+            !in_array($condition, ['NEUF', 'BON'], true)) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $equipmentStmt = $this->db->prepare(
+                "SELECT id FROM " . TableNames::EQUIPMENT . " WHERE id = :id AND archived_at IS NULL"
+            );
+            $equipmentStmt->execute([':id' => $equipmentId]);
+            if ($equipmentStmt->fetchColumn() === false) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $countStmt = $this->db->prepare(
+                "SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . "
+                 WHERE id_equipment = :id AND status <> 'RETIRE'"
+            );
+            $countStmt->execute([':id' => $equipmentId]);
+            $currentQuantity = (int) $countStmt->fetchColumn();
+            $difference = $targetQuantity - $currentQuantity;
+
+            if ($difference > 0) {
+                $insertStmt = $this->db->prepare(
+                    "INSERT INTO " . TableNames::EQUIPMENT_UNIT . " (id_equipment, condition, status)
+                     VALUES (:id_equipment, :condition, 'DISPONIBLE')"
+                );
+                for ($i = 0; $i < $difference; $i++) {
+                    $insertStmt->execute([':id_equipment' => $equipmentId, ':condition' => $condition]);
+                }
+            } elseif ($difference < 0) {
+                $excess = -$difference;
+                $availableStmt = $this->db->prepare(
+                    "SELECT id FROM " . TableNames::EQUIPMENT_UNIT . "
+                     WHERE id_equipment = :id AND status = 'DISPONIBLE'
+                       AND condition IN ('NEUF', 'BON')
+                     ORDER BY id DESC LIMIT :limit"
+                );
+                $availableStmt->bindValue(':id', $equipmentId, PDO::PARAM_INT);
+                $availableStmt->bindValue(':limit', $excess, PDO::PARAM_INT);
+                $availableStmt->execute();
+                $unitIds = $availableStmt->fetchAll(PDO::FETCH_COLUMN);
+                if (count($unitIds) !== $excess) {
+                    $this->db->rollBack();
+                    return false;
+                }
+
+                $retireStmt = $this->db->prepare(
+                    "UPDATE " . TableNames::EQUIPMENT_UNIT . "
+                     SET status = 'RETIRE' WHERE id = :id AND status = 'DISPONIBLE'"
+                );
+                foreach ($unitIds as $unitId) {
+                    $retireStmt->execute([':id' => (int) $unitId]);
+                    if ($retireStmt->rowCount() !== 1) {
+                        $this->db->rollBack();
+                        return false;
+                    }
+                }
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Unable to reconcile equipment stock: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     public function updateCondition(int $id, string $condition): bool
     {
         if (!in_array($condition, self::CONDITIONS, true)) {
@@ -149,6 +224,38 @@ class EquipmentUnitModel
         }
         $stmt = $this->db->prepare("UPDATE " . TableNames::EQUIPMENT_UNIT . " SET status = :status WHERE id = :id");
         return $stmt->execute([':status' => $status, ':id' => $id]);
+    }
+
+    public function updateInventoryState(int $id, string $condition, string $status): bool
+    {
+        $allowedStatuses = [
+            'NEUF' => ['DISPONIBLE', 'MAINTENANCE', 'RETIRE'],
+            'BON' => ['DISPONIBLE', 'MAINTENANCE', 'RETIRE'],
+            'ENDOMMAGE' => ['MAINTENANCE', 'RETIRE'],
+            'HORS_SERVICE' => ['RETIRE'],
+        ];
+        if ($id < 1 || !isset($allowedStatuses[$condition]) ||
+            !in_array($status, $allowedStatuses[$condition], true)) {
+            return false;
+        }
+
+        $stmt = $this->db->prepare(
+            "UPDATE " . TableNames::EQUIPMENT_UNIT . "
+             SET condition = :condition, status = :status
+             WHERE id = :id AND status <> 'EMPRUNTE'
+               AND NOT EXISTS (
+                    SELECT 1 FROM " . TableNames::LOAN_ITEM . " li
+                    WHERE li.id_equipment_unit = :unit_id
+                      AND NOT EXISTS (SELECT 1 FROM " . TableNames::RETURN_ITEM . " ri
+                                      WHERE ri.id_loan_item = li.id)
+               )"
+        );
+        return $stmt->execute([
+            ':condition' => $condition,
+            ':status' => $status,
+            ':id' => $id,
+            ':unit_id' => $id,
+        ]) && $stmt->rowCount() > 0;
     }
 
     /** Retire une unité du parc (soft delete) : impossible si elle est empruntée. */

@@ -7,6 +7,7 @@ require_once __DIR__ . '/../services/TableNames.php';
 use app\services\TableNames;
 use PDO;
 use PDOException;
+use Throwable;
 
 class LoanRequestItemModel
 {
@@ -83,6 +84,71 @@ class LoanRequestItemModel
         }
         $stmt = $this->db->prepare("UPDATE " . TableNames::LOAN_REQUEST_ITEM . " SET quantity = :q WHERE id = :id");
         return $stmt->execute([':q' => $quantity, ':id' => $id]);
+    }
+
+    public function updateDetails(int $id, int $equipmentId, int $quantity): bool
+    {
+        if ($id < 1 || $equipmentId < 1 || $quantity < 1) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $itemStmt = $this->db->prepare(
+                "SELECT id_request, id_equipment, quantity
+                 FROM " . TableNames::LOAN_REQUEST_ITEM . " WHERE id = :id"
+            );
+            $itemStmt->execute([':id' => $id]);
+            $item = $itemStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$item) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $loanStmt = $this->db->prepare(
+                "SELECT COUNT(*) FROM " . TableNames::LOAN . " WHERE id_request = :id_request"
+            );
+            $loanStmt->execute([':id_request' => (int) $item['id_request']]);
+            if ((int) $loanStmt->fetchColumn() > 0) {
+                $assignedStmt = $this->db->prepare(
+                    "SELECT COUNT(*) FROM " . TableNames::LOAN_ITEM . " WHERE id_request_item = :id"
+                );
+                $assignedStmt->execute([':id' => $id]);
+                if ((int) $item['id_equipment'] !== $equipmentId ||
+                    (int) $assignedStmt->fetchColumn() !== $quantity) {
+                    $this->db->rollBack();
+                    return false;
+                }
+            }
+
+            if ((int) $item['id_equipment'] === $equipmentId && (int) $item['quantity'] === $quantity) {
+                $this->db->commit();
+                return true;
+            }
+
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN_REQUEST_ITEM . "
+                 SET id_equipment = :id_equipment, quantity = :quantity WHERE id = :id"
+            );
+            $stmt->execute([
+                ':id_equipment' => $equipmentId,
+                ':quantity' => $quantity,
+                ':id' => $id,
+            ]);
+            if ($stmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Unable to update loan request item: ' . $e->getMessage());
+            return false;
+        }
     }
 
     public function delete(int $id): bool

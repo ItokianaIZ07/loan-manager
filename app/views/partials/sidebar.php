@@ -1,9 +1,11 @@
 <?php
 $isAdmin = ($_SESSION['user'])['role_label'] === 'ADMINISTRATEUR';
+$isStaff = \app\services\Access::isStaff($_SESSION['user'] ?? null);
 $links = $isAdmin ? [
     ['/dashboard', '▦', 'Vue générale'],
     ['/equipments/create', '＋', 'Ajouter un équipement'],
     ['/equipments', '▤', 'Inventaire'],
+    ['/management', '⚙', 'Gestion des données'],
     ['/requests', '⇄', 'Demandes'],
     ['/requests/manage', '⇄', 'Demandes à traiter'],
     ['/loans', '⌁', 'Emprunts'],
@@ -15,6 +17,9 @@ $links = $isAdmin ? [
     ['/requests', '⇄', 'Mes demandes'],
     ['/loans', '⌁', 'Mes emprunts']
 ];
+if ($isStaff && !$isAdmin) {
+    $links[] = ['/management', '⚙', 'Gestion des données'];
+}
 ?>
 <aside class="sidebar" id="sidebar">
     <a class="brand" href="<?= $isAdmin ? '/dashboard' : '/dashboard' ?>">
