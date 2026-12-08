@@ -316,10 +316,75 @@ class LoanModel
 
     public function updateDueDate(int $loanId, string $dueAt): bool
     {
-        $stmt = $this->db->prepare(
-            "UPDATE " . TableNames::LOAN . " SET due_at = :due_at WHERE id = :id AND :due_at2 > borrowed_at"
-        );
-        return $stmt->execute([':due_at' => $dueAt, ':due_at2' => $dueAt, ':id' => $loanId]) && $stmt->rowCount() > 0;
+        $loan = $this->getById($loanId);
+        return $loan !== null && $this->updateDates($loanId, (string) $loan['borrowed_at'], $dueAt);
+    }
+
+    public function updateDates(int $loanId, string $borrowedAt, string $dueAt): bool
+    {
+        $borrowed = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $borrowedAt);
+        $due = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $dueAt);
+        if ($loanId < 1 || $borrowed === false || $borrowed->format('Y-m-d H:i:s') !== $borrowedAt ||
+            $due === false || $due->format('Y-m-d H:i:s') !== $dueAt || $dueAt <= $borrowedAt ||
+            $borrowed > new \DateTimeImmutable()) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $loanStmt = $this->db->prepare(
+                "SELECT id_request FROM " . TableNames::LOAN . " WHERE id = :id"
+            );
+            $loanStmt->execute([':id' => $loanId]);
+            $requestId = $loanStmt->fetchColumn();
+            if ($requestId === false) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN . "
+                 SET borrowed_at = :borrowed_at, due_at = :due_at
+                 WHERE id = :id
+                   AND NOT EXISTS (
+                        SELECT 1 FROM " . TableNames::RETURN_RECORD . " rr
+                        WHERE rr.id_loan = :loan_id AND rr.returned_at < :borrowed_at_check
+                   )"
+            );
+            $stmt->execute([
+                ':borrowed_at' => $borrowedAt,
+                ':due_at' => $dueAt,
+                ':id' => $loanId,
+                ':loan_id' => $loanId,
+                ':borrowed_at_check' => $borrowedAt,
+            ]);
+            if ($stmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $requestStmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN_REQUEST . "
+                 SET expected_return_date = :expected_return_date WHERE id = :id"
+            );
+            $requestStmt->execute([
+                ':expected_return_date' => substr($dueAt, 0, 10),
+                ':id' => (int) $requestId,
+            ]);
+            if ($requestStmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Unable to update loan dates: ' . $e->getMessage());
+            return false;
+        }
     }
 
     /** Prêts en retard : échéance dépassée et au moins une unité pas encore rendue. */

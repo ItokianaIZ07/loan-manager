@@ -40,6 +40,44 @@ class ReturnRecordModel
         return $row ?: null;
     }
 
+    public function updateDetails(int $id, string $returnedAt, ?string $generalNotes): bool
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $returnedAt);
+        if ($id < 1 || $date === false || $date->format('Y-m-d H:i:s') !== $returnedAt ||
+            $date > new \DateTimeImmutable() ||
+            ($generalNotes !== null && strlen($generalNotes) > 2000)) {
+            return false;
+        }
+
+        $stmt = $this->db->prepare(
+            "UPDATE " . TableNames::RETURN_RECORD . "
+             SET returned_at = :returned_at, general_notes = :general_notes
+             WHERE id = :id
+               AND :returned_at_check > (
+                    SELECT borrowed_at FROM " . TableNames::LOAN . "
+                    WHERE id = " . TableNames::RETURN_RECORD . ".id_loan
+               )
+               AND NOT EXISTS (
+                    SELECT 1
+                    FROM " . TableNames::RETURN_ITEM . " ri
+                    INNER JOIN " . TableNames::LOAN_ITEM . " returned_item ON returned_item.id = ri.id_loan_item
+                    INNER JOIN " . TableNames::LOAN_ITEM . " later_item
+                        ON later_item.id_equipment_unit = returned_item.id_equipment_unit
+                       AND later_item.id <> returned_item.id
+                    INNER JOIN " . TableNames::LOAN . " later_loan ON later_loan.id = later_item.id_loan
+                    WHERE ri.id_return = " . TableNames::RETURN_RECORD . ".id
+                      AND datetime(later_loan.borrowed_at) <= datetime(:returned_at_later_check)
+               )"
+        );
+        return $stmt->execute([
+            ':returned_at' => $returnedAt,
+            ':returned_at_check' => $returnedAt,
+            ':returned_at_later_check' => $returnedAt,
+            ':general_notes' => ($generalNotes !== null && trim($generalNotes) !== '') ? trim($generalNotes) : null,
+            ':id' => $id,
+        ]) && $stmt->rowCount() > 0;
+    }
+
     public function getByLoanId(int $loanId): array
     {
         $stmt = $this->db->prepare(

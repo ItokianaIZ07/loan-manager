@@ -222,7 +222,7 @@ class EquipmentModel
                 ':purchase_price' => $purchasePrice,
                 ':id_category'    => $idCategory,
                 ':id'             => $id,
-            ]);
+            ]) && $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }

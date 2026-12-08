@@ -58,11 +58,9 @@ if ($isArchived) {
     <div class="detail-content">
         <div class="detail-header-row">
             <span class="status <?= e($statusClass) ?>"><?= e($statusText) ?></span>
-            <?php if ($totalQty > 0): ?>
-                <span class="detail-stock-meta">
-                    Stock total : <strong><?= $totalQty ?></strong> exemplaire(s)
-                </span>
-            <?php endif; ?>
+            <span class="detail-stock-meta">
+                Stock total : <strong><?= $totalQty ?></strong> exemplaire(s)
+            </span>
         </div>
 
         <h2>Informations de l'équipement</h2>
@@ -121,6 +119,22 @@ if ($isArchived) {
                         </label>
                         <button class="btn btn-primary" type="submit">Ajouter au stock</button>
                     </form>
+                    <form method="post" action="/equipments/<?= $equipmentId ?>/stock" class="stock-add-form stock-adjust-form">
+                        <label class="field">
+                            <span>Total cible</span>
+                            <input type="number" name="target_quantity" min="0" max="10000" step="1" value="<?= $totalQty ?>" required>
+                        </label>
+                        <label class="field">
+                            <span>État des nouveaux exemplaires</span>
+                            <select name="condition" required>
+                                <option value="BON">BON</option>
+                                <option value="NEUF">NEUF</option>
+                            </select>
+                        </label>
+                        <button class="btn btn-secondary" type="submit">Corriger le total</button>
+                        <small>Une réduction retire uniquement des exemplaires disponibles. Les exemplaires empruntés ne sont jamais supprimés.</small>
+                    </form>
+                    <a class="btn btn-secondary" href="/equipments/<?= $equipmentId ?>/units">Gérer les exemplaires</a>
                 <?php endif; ?>
                 <?php if (!$isArchived): ?>
                     <form method="post" action="/equipments/<?= $equipmentId ?>/archive" class="inline-form">

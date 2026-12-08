@@ -1,6 +1,11 @@
 <section class="page-heading">
     <div><p class="eyebrow">DEMANDE / #<?= (int) $request['id'] ?></p><h1>Détail de la demande</h1></div>
-    <a class="btn btn-secondary" href="/requests">← Mes demandes</a>
+    <div class="page-heading-actions">
+        <a class="btn btn-secondary" href="/requests">← Mes demandes</a>
+        <?php if (\app\services\Access::isStaff($currentUser ?? null)): ?>
+            <a class="btn btn-secondary" href="/management/loan-request/<?= (int) $request['id'] ?>/edit">Corriger</a>
+        <?php endif; ?>
+    </div>
 </section>
 <section class="panel detail-panel">
     <div>
@@ -23,10 +28,16 @@
     <div class="panel-heading"><h2>Matériels demandés</h2></div>
     <div class="table-scroll">
         <table>
-            <thead><tr><th>ÉQUIPEMENT</th><th>QUANTITÉ</th></tr></thead>
+            <thead><tr><th>ÉQUIPEMENT</th><th>QUANTITÉ</th><?php if (\app\services\Access::isStaff($currentUser ?? null)): ?><th></th><?php endif; ?></tr></thead>
             <tbody>
                 <?php foreach ($request['items'] as $item): ?>
-                    <tr><td><?= e($item['equipment_name']) ?></td><td><?= (int) $item['quantity'] ?></td></tr>
+                    <tr>
+                        <td><?= e($item['equipment_name']) ?></td>
+                        <td><?= (int) $item['quantity'] ?></td>
+                        <?php if (\app\services\Access::isStaff($currentUser ?? null)): ?>
+                            <td><a class="row-link" href="/management/loan-request-item/<?= (int) $item['id'] ?>/edit">Modifier →</a></td>
+                        <?php endif; ?>
+                    </tr>
                 <?php endforeach; ?>
             </tbody>
         </table>

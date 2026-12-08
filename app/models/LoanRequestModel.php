@@ -180,6 +180,99 @@ class LoanRequestModel
         ]);
     }
 
+    public function updateDetails(
+        int $id,
+        int $statusId,
+        string $reason,
+        string $desiredBorrowDate,
+        string $expectedReturnDate,
+        ?string $rejectionReason = null
+    ): bool {
+        $desired = \DateTimeImmutable::createFromFormat('!Y-m-d', $desiredBorrowDate);
+        $expected = \DateTimeImmutable::createFromFormat('!Y-m-d', $expectedReturnDate);
+        if ($id < 1 || $statusId < 1 || trim($reason) === '' || strlen($reason) > 2000 ||
+            $desired === false || $desired->format('Y-m-d') !== $desiredBorrowDate ||
+            $expected === false || $expected->format('Y-m-d') !== $expectedReturnDate ||
+            $expectedReturnDate <= $desiredBorrowDate ||
+            ($rejectionReason !== null && strlen($rejectionReason) > 1000)) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $statusStmt = $this->db->prepare(
+                "SELECT name FROM " . TableNames::REQUEST_STATUS . " WHERE id = :id"
+            );
+            $statusStmt->execute([':id' => $statusId]);
+            $statusName = $statusStmt->fetchColumn();
+            if ($statusName === false ||
+                ($statusName === 'REFUSEE' && ($rejectionReason === null || trim($rejectionReason) === ''))) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $loanStmt = $this->db->prepare(
+                "SELECT borrowed_at FROM " . TableNames::LOAN . " WHERE id_request = :id"
+            );
+            $loanStmt->execute([':id' => $id]);
+            $borrowedAt = $loanStmt->fetchColumn();
+            $hasLoan = $borrowedAt !== false;
+            if (($hasLoan && $statusName !== 'ACCEPTEE') || (!$hasLoan && $statusName === 'ACCEPTEE')) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            if ($hasLoan) {
+                $dueAt = $expectedReturnDate . ' 23:59:59';
+                $updateLoan = $this->db->prepare(
+                    "UPDATE " . TableNames::LOAN . "
+                     SET due_at = :due_at
+                     WHERE id_request = :id_request AND :due_at_check > borrowed_at"
+                );
+                $updateLoan->execute([
+                    ':due_at' => $dueAt,
+                    ':id_request' => $id,
+                    ':due_at_check' => $dueAt,
+                ]);
+                if ($updateLoan->rowCount() !== 1) {
+                    $this->db->rollBack();
+                    return false;
+                }
+            }
+
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN_REQUEST . "
+                 SET id_status = :id_status, reason = :reason,
+                     desired_borrow_date = :desired, expected_return_date = :expected,
+                     rejection_reason = :rejection_reason
+                 WHERE id = :id"
+            );
+            $stmt->execute([
+                ':id_status' => $statusId,
+                ':reason' => trim($reason),
+                ':desired' => $desiredBorrowDate,
+                ':expected' => $expectedReturnDate,
+                ':rejection_reason' => ($rejectionReason !== null && trim($rejectionReason) !== '')
+                    ? trim($rejectionReason)
+                    : null,
+                ':id' => $id,
+            ]);
+            if ($stmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Unable to update loan request: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /** Rejette une demande avec un motif (obligatoire). */
     public function reject(int $id, int $rejectedStatusId, string $rejectionReason): bool
     {
