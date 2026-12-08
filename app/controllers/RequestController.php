@@ -191,7 +191,7 @@ class RequestController
             'pageHeading' => 'Demandes à traiter',
             'currentUser' => $user,
             'requests' => $requests,
-        ], 'layouts/admin.php');
+        ]);
     }
 
     public function decision(int $id, array $user): void
