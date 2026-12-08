@@ -124,7 +124,12 @@ class ReturnRecordModel
             $returnId = (int) $this->db->lastInsertId();
 
             $loanItemStmt = $this->db->prepare(
-                "SELECT id_equipment_unit FROM " . TableNames::LOAN_ITEM . " WHERE id = :id AND id_loan = :id_loan"
+                "SELECT li.id_equipment_unit, eu.status
+                 FROM " . TableNames::LOAN_ITEM . " li
+                 INNER JOIN " . TableNames::EQUIPMENT_UNIT . " eu ON eu.id = li.id_equipment_unit
+                 WHERE li.id = :id AND li.id_loan = :id_loan
+                   AND NOT EXISTS (SELECT 1 FROM " . TableNames::RETURN_ITEM . " ri
+                                   WHERE ri.id_loan_item = li.id)"
             );
             $itemStmt = $this->db->prepare(
                 "INSERT INTO " . TableNames::RETURN_ITEM . " (id_return, id_loan_item, condition_on_return, notes)
@@ -135,18 +140,22 @@ class ReturnRecordModel
             );
 
             foreach ($items as $item) {
+                if (!\is_array($item)) {
+                    $this->db->rollBack();
+                    return false;
+                }
                 $loanItemId = (int) ($item['id_loan_item'] ?? 0);
                 $condition = (string) ($item['condition_on_return'] ?? '');
 
-                if (!isset(self::UNIT_STATUS_BY_CONDITION[$condition])) {
+                if ($loanItemId < 1 || !isset(self::UNIT_STATUS_BY_CONDITION[$condition])) {
                     $this->db->rollBack();
                     return false;
                 }
 
                 // La ligne doit appartenir à CE prêt
                 $loanItemStmt->execute([':id' => $loanItemId, ':id_loan' => $loanId]);
-                $unitId = $loanItemStmt->fetchColumn();
-                if ($unitId === false) {
+                $unit = $loanItemStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$unit || $unit['status'] !== 'EMPRUNTE') {
                     $this->db->rollBack();
                     return false;
                 }
@@ -162,8 +171,12 @@ class ReturnRecordModel
                 $unitStmt->execute([
                     ':condition' => $condition,
                     ':status'    => self::UNIT_STATUS_BY_CONDITION[$condition],
-                    ':id'        => (int) $unitId,
+                    ':id'        => (int) $unit['id_equipment_unit'],
                 ]);
+                if ($unitStmt->rowCount() === 0) {
+                    $this->db->rollBack();
+                    return false;
+                }
             }
 
             if ($returnedLoanStatusId !== null) {
@@ -187,6 +200,7 @@ class ReturnRecordModel
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
+            error_log('Return creation failed: ' . $e->getMessage());
             return false;
         }
     }

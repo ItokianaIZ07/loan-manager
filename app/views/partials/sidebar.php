@@ -1,13 +1,14 @@
 <?php
-$isAdmin = ($menuType ?? 'user') === 'admin';
+$isAdmin = ($_SESSION['user'])['role_label'] === 'ADMINISTRATEUR';
 $links = $isAdmin ? [
-    ['/admin/dashboard', '▦', 'Vue générale'],
-    ['/admin/equipments/create', '＋', 'Ajouter un équipement'],
-    ['/admin/units', '▤', 'Inventaire'],
-    ['/admin/requests', '⇄', 'Demandes à traiter'],
+    ['/dashboard', '▦', 'Vue générale'],
+    ['/equipments/create', '＋', 'Ajouter un équipement'],
+    ['/equipments', '▤', 'Inventaire'],
+    ['/requests', '⇄', 'Demandes'],
+    ['/requests/manage', '⇄', 'Demandes à traiter'],
     ['/loans', '⌁', 'Emprunts'],
-    ['/admin/returns', '↩', 'Retours'],
-    ['/admin/users', '♙', 'Utilisateurs']
+    ['/returns', '↩', 'Retours'],
+    ['/users', '♙', 'Utilisateurs']
 ] : [
     ['/dashboard', '▦', 'Tableau de bord'],
     ['/equipments', '▤', 'Catalogue'],

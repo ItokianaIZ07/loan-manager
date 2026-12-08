@@ -89,6 +89,19 @@ class LoanRequestModel
         return $row ?: null;
     }
 
+    public function getItemsByRequestId(int $requestId): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT ri.id, ri.id_request, ri.id_equipment, ri.quantity, e.name AS equipment_name
+             FROM " . TableNames::LOAN_REQUEST_ITEM . " ri
+             INNER JOIN " . TableNames::EQUIPMENT . " e ON e.id = ri.id_equipment
+             WHERE ri.id_request = :id_request
+             ORDER BY e.name ASC"
+        );
+        $stmt->execute([':id_request' => $requestId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /**
      * Crée une demande et ses lignes en une transaction.
      * @param array $items liste de ['id_equipment' => int, 'quantity' => int]
@@ -127,6 +140,9 @@ class LoanRequestModel
                  ON CONFLICT (id_request, id_equipment) DO UPDATE SET quantity = quantity + excluded.quantity"
             );
             foreach ($items as $item) {
+                if (!\is_array($item)) {
+                    throw new \InvalidArgumentException('Ligne de demande invalide');
+                }
                 $qty = (int) ($item['quantity'] ?? 1);
                 $eqId = (int) ($item['id_equipment'] ?? 0);
                 if ($qty < 1 || $eqId < 1) {
@@ -145,6 +161,7 @@ class LoanRequestModel
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
+            error_log('Loan request creation failed: ' . $e->getMessage());
             return false;
         }
     }
@@ -169,7 +186,32 @@ class LoanRequestModel
         if (trim($rejectionReason) === '') {
             return false;
         }
-        return $this->updateStatus($id, $rejectedStatusId, $rejectionReason);
+        $stmt = $this->db->prepare(
+            "UPDATE " . TableNames::LOAN_REQUEST . "
+             SET id_status = :rejected_status, rejection_reason = :rejection_reason
+             WHERE id = :id
+               AND id_status = (SELECT id FROM " . TableNames::REQUEST_STATUS . " WHERE name = 'EN_ATTENTE')"
+        );
+        return $stmt->execute([
+            ':rejected_status' => $rejectedStatusId,
+            ':rejection_reason' => trim($rejectionReason),
+            ':id' => $id,
+        ]) && $stmt->rowCount() > 0;
+    }
+
+    public function cancelPending(int $id, int $userId, int $cancelledStatusId): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE " . TableNames::LOAN_REQUEST . "
+             SET id_status = :cancelled_status
+             WHERE id = :id AND id_user = :id_user
+               AND id_status = (SELECT id FROM " . TableNames::REQUEST_STATUS . " WHERE name = 'EN_ATTENTE')"
+        );
+        return $stmt->execute([
+            ':cancelled_status' => $cancelledStatusId,
+            ':id' => $id,
+            ':id_user' => $userId,
+        ]) && $stmt->rowCount() > 0;
     }
 
     public function hasLoan(int $id): bool

@@ -4,6 +4,8 @@ use app\controllers\AuthController;
 use App\Controllers\DashboardController;
 use app\controllers\EquipmentController;
 use app\controllers\LoanController;
+use App\Controllers\RequestController;
+use App\Controllers\ReturnController;
 use app\controllers\UserController;
 use app\middlewares\SecurityHeadersMiddleware;
 use app\services\AuthGuard;
@@ -168,55 +170,85 @@ $router->group('', function (Router $router) use ($app) {
     });
 
     // =========================================================================
-    // CRUD Prêts (tous connectés pour leurs prêts ; validation/retour admin)
+    // Demandes de prêt (tout utilisateur connecté) et traitement administrateur
+    // =========================================================================
+    $router->group('/requests', function (Router $router) use ($app, $db) {
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->index($user);
+        });
+
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->create($user);
+        });
+
+        $router->post('', function () use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->store($user);
+        });
+
+        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->show((int) $id, $user);
+        });
+
+        $router->post('/@id:[0-9]+/cancel', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->cancel((int) $id, $user);
+        });
+
+        $router->get('/manage', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new RequestController($app, $db))->review($user);
+        });
+        $router->post('/@id:[0-9]+/decision', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new RequestController($app, $db))->decision((int) $id, $user);
+        });
+    });
+
+
+
+    // =========================================================================
+    // Prêts et retours
     // =========================================================================
     $router->group('/loans', function (Router $router) use ($app, $db) {
-        // Liste des prêts (ses propres prêts pour 'member', tous pour 'admin')
         $router->get('', function () use ($app, $db) {
             $user = AuthGuard::requireAuth($db);
             (new LoanController($app, $db))->index($user);
         });
 
-        // Formulaire de demande de prêt
         $router->get('/create', function () use ($app, $db) {
-            $user = AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->createForm($user);
+            AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->createForm();
         });
 
-        // Enregistrement d'une demande de prêt (avec transaction & idempotency_key)
-        $router->post('', function () use ($app, $db) {
-            $user = AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->store($user);
-        });
-
-        // Détail d'un prêt (vérification de propriété dans le contrôleur si 'member')
         $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
             $user = AuthGuard::requireAuth($db);
             (new LoanController($app, $db))->show((int) $id, $user);
         });
 
-        // Formulaire d'édition d'un prêt (admin ou propriétaire si encore en attente)
-        $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
-            $user = AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->editForm((int) $id, $user);
-        });
-
-        // Mise à jour d'un prêt / changement de statut (validation, retour, annulation)
         $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
             $user = AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->update((int) $id, $user);
+            (new LoanController($app, $db))->updateDueDate((int) $id, $user);
+        });
+    });
+
+    $router->group('/admin/returns', function (Router $router) use ($app, $db) {
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->index($user);
         });
 
-        // Annulation d'un prêt (propriétaire ou admin)
-        $router->post('/@id:[0-9]+/cancel', function (string $id) use ($app, $db) {
-            $user = AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->cancel((int) $id, $user);
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->create($user);
         });
 
-        // Validation / passage en statut actif ou rendu (réservé à l'admin)
-        $router->post('/@id:[0-9]+/status', function (string $id) use ($app, $db) {
-            $user = AuthGuard::requireRole($db, 'admin');
-            (new LoanController($app, $db))->changeStatus((int) $id, $user);
+        $router->post('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->store($user);
         });
     });
 
