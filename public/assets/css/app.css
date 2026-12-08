@@ -1278,6 +1278,7 @@ tbody tr:last-child td {
 
     .stock-add-form .btn {
         flex: 1 1 100%;
+    }
 }
 
 
@@ -1621,7 +1622,6 @@ tbody td strong {
     .stock-add-form .field {
         flex-basis: 100%;
     }
-}
     .pagination-link {
         min-width: 30px;
         height: 31px;
