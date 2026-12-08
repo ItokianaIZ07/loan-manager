@@ -17,7 +17,7 @@ $links = $isAdmin ? [
 ];
 ?>
 <aside class="sidebar" id="sidebar">
-    <a class="brand" href="<?= $isAdmin ? '/admin/dashboard' : '/dashboard' ?>">
+    <a class="brand" href="<?= $isAdmin ? '/dashboard' : '/dashboard' ?>">
         <span class="brand-mark">U</span>
         <span><strong>UEMS</strong><small><?= $isAdmin ? 'ESPACE ADMINISTRATION' : 'PORTAIL UNIVERSITAIRE' ?></small></span>
     </a>

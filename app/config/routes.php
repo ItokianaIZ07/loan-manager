@@ -66,54 +66,54 @@ $router->group('', function (Router $router) use ($app) {
     $router->get('/dashboard', function () use ($app, $db) {
         $user = AuthGuard::requireAuth($db);
         if (Access::isStaff($user)) {
-            $app->redirect('/admin/dashboard');
+            $app->redirect('/dashboard');
             return;
         }
         (new DashboardController($app, $db))->index();
     });
 
     // Responsable matériel + admin
-    $router->get('/admin/dashboard', function () use ($app, $db) {
+    $router->get('/dashboard', function () use ($app, $db) {
         AuthGuard::requireStaff($db);
         (new DashboardController($app, $db))->admin();
     });
 
     // =========================================================================
-    // Utilisateurs (ADMIN uniquement)
+    // Utilisateurs (ADMINISTRATEUR uniquement)
     // =========================================================================
     $router->group('/users', function (Router $router) use ($app, $db) {
         $router->get('', function () use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->index();
         });
 
         $router->get('/create', function () use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->createForm();
         });
 
         $router->post('', function () use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->store();
         });
 
         $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->show((int) $id);
         });
 
         $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->editForm((int) $id);
         });
 
         $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->update((int) $id);
         });
 
         $router->post('/@id:[0-9]+/delete', function (string $id) use ($app, $db) {
-            AuthGuard::requireRole($db, 'ADMIN');
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new UserController($app, $db))->delete((int) $id);
         });
     });
@@ -173,7 +173,7 @@ $router->group('', function (Router $router) use ($app) {
     });
 
     // Inventaire global de tous les exemplaires (menu admin)
-    $router->get('/admin/units', function () use ($app, $db) {
+    $router->get('/units', function () use ($app, $db) {
         AuthGuard::requireStaff($db);
         (new EquipmentController($app, $db))->units();
     });
@@ -243,7 +243,7 @@ $router->group('', function (Router $router) use ($app) {
         });
     });
 
-    $router->group('/admin/returns', function (Router $router) use ($app, $db) {
+    $router->group('/returns', function (Router $router) use ($app, $db) {
         $router->get('', function () use ($app, $db) {
             $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new ReturnController($app, $db))->index($user);
