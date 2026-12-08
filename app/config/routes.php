@@ -4,6 +4,8 @@ use app\controllers\AuthController;
 use App\Controllers\DashboardController;
 use app\controllers\EquipmentController;
 use app\controllers\LoanController;
+use App\Controllers\RequestController;
+use App\Controllers\ReturnController;
 use app\controllers\UserController;
 use app\controllers\RequestController;
 use app\controllers\ReturnController;
@@ -41,8 +43,9 @@ $router->group('', function (Router $router) use ($app) {
     });
 
     $router->post('/login', function () use ($app, $db) {
-        AuthGuard::startSession();
-        (new AuthController($app, $db))->authenticate();
+        // session_start();
+        $controller = new AuthController($app, $db);
+        $controller->authenticate();
     });
 
     $router->get('/register', function () use ($app, $db) {
@@ -128,12 +131,13 @@ $router->group('', function (Router $router) use ($app) {
         });
 
         $router->get('/create', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new EquipmentController($app, $db))->createForm();
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new EquipmentController($app, $db))->create();
         });
 
-        $router->post('', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
+        // Création d'un matériel (admin)
+        $router->post('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
             (new EquipmentController($app, $db))->store();
         });
 
@@ -177,79 +181,86 @@ $router->group('', function (Router $router) use ($app) {
     });
 
     // =========================================================================
-    // Demandes de prêt (côté utilisateur)
+    // Demandes de prêt (tout utilisateur connecté) et traitement administrateur
     // =========================================================================
     $router->group('/requests', function (Router $router) use ($app, $db) {
         $router->get('', function () use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new RequestController($app, $db))->index();
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->index($user);
         });
 
         $router->get('/create', function () use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new RequestController($app, $db))->create();
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->create($user);
         });
 
         $router->post('', function () use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new RequestController($app, $db))->store();
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->store($user);
         });
 
-        // Propriétaire ou responsable (vérifié dans le contrôleur)
         $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new RequestController($app, $db))->show((int) $id);
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->show((int) $id, $user);
         });
     });
 
-    // =========================================================================
-    // Demandes de prêt (côté responsable : traitement)
-    // =========================================================================
-    $router->group('/admin/requests', function (Router $router) use ($app, $db) {
-        $router->get('', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new RequestController($app, $db))->review();
+        $router->post('/@id:[0-9]+/cancel', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new RequestController($app, $db))->cancel((int) $id, $user);
         });
 
-        // Accepter (crée le prêt) / refuser
+        $router->get('/manage', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new RequestController($app, $db))->review($user);
+        });
         $router->post('/@id:[0-9]+/decision', function (string $id) use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new RequestController($app, $db))->decision((int) $id);
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new RequestController($app, $db))->decision((int) $id, $user);
         });
     });
 
+
+
     // =========================================================================
-    // Emprunts (utilisateur : les siens ; responsable : tous)
+    // Prêts et retours
     // =========================================================================
     $router->group('/loans', function (Router $router) use ($app, $db) {
         $router->get('', function () use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->index();
-        });
-
-        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
-            AuthGuard::requireAuth($db);
-            (new LoanController($app, $db))->show((int) $id);
-        });
-    });
-
-    // =========================================================================
-    // Retours de matériel (responsable + admin)
-    // =========================================================================
-    $router->group('/admin/returns', function (Router $router) use ($app, $db) {
-        $router->get('', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new ReturnController($app, $db))->index();
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->index($user);
         });
 
         $router->get('/create', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new ReturnController($app, $db))->create();
+            AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->createForm();
+        });
+
+        $router->get('/@id:[0-9]+', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->show((int) $id, $user);
+        });
+
+        $router->post('/@id:[0-9]+/update', function (string $id) use ($app, $db) {
+            $user = AuthGuard::requireAuth($db);
+            (new LoanController($app, $db))->updateDueDate((int) $id, $user);
+        });
+    });
+
+    $router->group('/admin/returns', function (Router $router) use ($app, $db) {
+        $router->get('', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->index($user);
+        });
+
+        $router->get('/create', function () use ($app, $db) {
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->create($user);
         });
 
         $router->post('', function () use ($app, $db) {
-            AuthGuard::requireStaff($db);
-            (new ReturnController($app, $db))->store();
+            $user = AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new ReturnController($app, $db))->store($user);
         });
     });
 

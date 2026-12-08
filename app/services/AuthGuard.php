@@ -36,11 +36,10 @@ class AuthGuard
         $userId = (int) $userId;
 
         if ($refreshFromDb) {
-            $user = (new UserModel($db))->getById($userId);
-
-            // Compte supprimé ou désactivé depuis la connexion -> on coupe la session
-            if (!$user || (int) $user['is_active'] !== 1) {
-                unset($_SESSION['user']);
+            $userModel = new UserModel($db);
+            $user = $userModel->getById($userId);
+            if (!$user || (int) ($user['is_active'] ?? 0) !== 1) {
+                unset($_SESSION['user'], $_SESSION['user_id'], $_SESSION['user_role']);
                 return null;
             }
 
@@ -67,11 +66,13 @@ class AuthGuard
     public static function requireRole(PDO $db, string ...$allowedRoles): array
     {
         $user = self::requireAuth($db);
-        $role = strtoupper((string) ($user['role_label'] ?? ''));
-        $allowed = array_map('strtoupper', $allowedRoles);
+        $role = $user['role_label'] ?? '';
 
-        if (!in_array($role, $allowed, true)) {
-            self::deny();
+        if (!\in_array($role, $allowedRoles, true)) {
+            Flight::response()->status(403);
+            $_SESSION['flash_error'] = "Accès refusé : vous n'avez pas les droits nécessaires.";
+            Flight::redirect('/dashboard');
+            Flight::halt();
         }
 
         return $user;

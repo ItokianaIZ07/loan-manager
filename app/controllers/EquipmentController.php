@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use app\models\EquipmentModel;
 use app\models\CategoryModel;
+use Exception;
 use flight\Engine;
 use PDO;
 
@@ -86,23 +87,89 @@ class EquipmentController
 
     public function show(int $id): void
     {
-        $item = array_values(array_filter($this->sample(), fn($x) => $x['id'] === $id))[0] ?? null;
-        if (!$item) {
-            Flight::halt(404, 'Équipement introuvable');
+        if ($id <= 0) {
+            $this->app->halt(404, 'Équipement introuvable');
             return;
         }
-        render_page('equipment/show.php', ['title' => $item['name'], 'pageHeading' => 'Détail équipement', 'currentUser' => current_user(), 'equipment' => $item]);
+
+        $currentUser = $_SESSION['user'];
+        $role = strtolower(trim((string) ($currentUser['role_label'] ?? ($currentUser['role'] ?? ''))));
+        $includeArchived = ($role === 'ADMINISTRATEUR');
+
+        $equipmentModel = new EquipmentModel($this->db);
+        $item = $equipmentModel->getById($id, $includeArchived);
+
+        if (!$item) {
+            $this->app->halt(404, 'Équipement introuvable');
+            return;
+        }
+
+        $item['icon'] = $item['icon'] ?? $this->resolveCategoryIcon($item['category_name'] ?? null);
+        $item['available_quantity'] = (int) ($item['available_quantity'] ?? 0);
+        $item['total_quantity'] = (int) ($item['total_quantity'] ?? 0);
+
+        render_page('equipment/show.php', [
+            'title' => $item['name'],
+            'pageHeading' => 'Détail équipement',
+            'currentUser' => $currentUser,
+            'equipment' => $item,
+        ]);
+    }
+
+    private function resolveCategoryIcon(?string $categoryName): string
+    {
+        return match (strtolower(trim((string) $categoryName))) {
+            'informatique' => '💻',
+            'audio-visuel' => '🎥',
+            'réseau & labo',
+            'reseau & labo' => '🔌',
+            'outillage' => '🛠️',
+            default => '📦',
+        };
     }
 
     public function create(): void
     {
-        render_page('equipment/create.php', ['title' => 'Ajouter un équipement', 'pageHeading' => 'Nouvel équipement', 'currentUser' => current_user()]);
+        $categoryModel = new CategoryModel($this->db);
+        $categories = $categoryModel->getAll();
+
+        render_page('equipment/create.php', ['title' => 'Ajouter un équipement', 'pageHeading' => 'Nouvel équipement', 'categories' => $categories]);
     }
 
     public function store(): void
     {
-        // TODO : enregistrer l'équipement puis ses exemplaires dans une transaction PDO.
-        Flight::redirect('/admin/equipments/create');
+        $name = $_POST['name'];
+        $categoryId = $_POST['id_category'];
+        $purchase_date = $_POST['purchase_date'];
+        $purchase_price = $_POST['purchase_price'];
+        $message = '';
+
+        if (!$name || !$categoryId || !$purchase_date || !$purchase_price) {
+            $message = 'Veuillez remplir toutes les champs';
+        }
+
+        if ($purchase_price < 0) {
+            $message = 'le prix doit être positif';
+        }
+
+        if ($message !== '') {
+            $_SESSION['flash_error'] = $message;
+            $this->app->redirect('/equipments/create', 400);
+            $this->app->halt(400, $message);
+            return;
+        }
+
+        $model = new EquipmentModel($this->db);
+        try {
+            $model->create($name, $purchase_date, (float) $purchase_price, (int) $categoryId);
+        } catch (Exception $e) {
+            $_SESSION['flash_error'] = $e;
+            $this->app->redirect('/equipments/create', 500);
+            $this->app->halt(500, $e);
+            return;
+        }
+
+        $this->app->redirect('/equipments');
     }
 
     public function edit(int $id): void

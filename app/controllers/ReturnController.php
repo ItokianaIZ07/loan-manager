@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+
 namespace App\Controllers;
 
 use app\models\EquipmentUnitModel;
@@ -17,7 +18,7 @@ class ReturnController
     private Engine $app;
     private PDO $db;
 
-    public function __construct($app, $db)
+    public function __construct(Engine $app, PDO $db)
     {
         $this->app = $app;
         $this->db = $db;
