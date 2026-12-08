@@ -66,10 +66,15 @@ $router->group('', function (Router $router) use ($app) {
     $router->get('/dashboard', function () use ($app, $db) {
         $user = AuthGuard::requireAuth($db);
         if (!$user) {
-            $app->redirect('/dashboard');
+            $app->redirect('/login');
             return;
         }
-        (new DashboardController($app, $db))->admin();
+        $dashboardController = new DashboardController($app, $db);
+        if ((int) $user['id_role'] === 4) {
+            $dashboardController->admin();
+        } else {
+            $dashboardController->index();
+        }
     });
 
     // Responsable matériel + admin
