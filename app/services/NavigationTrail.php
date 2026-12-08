@@ -18,7 +18,8 @@ class NavigationTrail
         '/equipments'        => 'Catalogue des équipements',
         '/equipments/create' => 'Nouvel équipement',
         '/loans'             => 'Emprunts',
-        '/loans/create'      => 'Nouvelle demande',
+        '/requests/manage'             => 'Demandes à traiter',
+        '/requests/create'      => 'Nouvelle demande',
         '/users'             => 'Utilisateurs',
         '/users/create'      => 'Nouvel utilisateur',
     ];

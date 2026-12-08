@@ -40,7 +40,7 @@ class SecurityHeadersMiddleware
             ->header('Content-Security-Policy', $csp)
             ->header('X-Content-Type-Options', 'nosniff')
             ->header('X-Frame-Options', 'DENY')
-            ->header('Referrer-Policy', 'strict-origin-when-cross-origin');
+            ->header('Referrer-Policy', 'strict-origin-whe	n-cross-origin');
 
 		NavigationTrail::record(
 		$_SERVER['REQUEST_URI'] ?? '/',

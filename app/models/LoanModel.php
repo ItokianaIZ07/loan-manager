@@ -109,6 +109,26 @@ class LoanModel
         return $row ?: null;
     }
 
+    public function getOutstandingLoans(): array
+    {
+        $stmt = $this->db->query(
+            "SELECT l.id, l.due_at, r.id_user, u.username, u.first_name, u.last_name,
+                    (SELECT COUNT(*) FROM " . TableNames::LOAN_ITEM . " li
+                     WHERE li.id_loan = l.id
+                       AND NOT EXISTS (SELECT 1 FROM " . TableNames::RETURN_ITEM . " ri
+                                       WHERE ri.id_loan_item = li.id)) AS pending_units
+             FROM " . TableNames::LOAN . " l
+             INNER JOIN " . TableNames::LOAN_REQUEST . " r ON r.id = l.id_request
+             INNER JOIN " . TableNames::USER . " u ON u.id = r.id_user
+             WHERE EXISTS (SELECT 1 FROM " . TableNames::LOAN_ITEM . " li
+                           WHERE li.id_loan = l.id
+                             AND NOT EXISTS (SELECT 1 FROM " . TableNames::RETURN_ITEM . " ri
+                                             WHERE ri.id_loan_item = li.id))
+             ORDER BY l.due_at ASC, l.id ASC"
+        );
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function getHistoryByEquipmentId(int $equipmentId): array
     {
         $stmt = $this->db->prepare(
@@ -143,7 +163,8 @@ class LoanModel
         string $borrowedAt,
         string $dueAt,
         array $assignments,
-        ?int $approvedRequestStatusId = null
+        ?int $approvedRequestStatusId = null,
+        ?int $pendingRequestStatusId = null
     ): int|false {
         if ($dueAt <= $borrowedAt || empty($assignments)) {
             return false;
@@ -159,9 +180,23 @@ class LoanModel
                 return false;
             }
 
+            if ($pendingRequestStatusId !== null) {
+                $requestStmt = $this->db->prepare(
+                    "SELECT id_status FROM " . TableNames::LOAN_REQUEST . " WHERE id = :id"
+                );
+                $requestStmt->execute([':id' => $requestId]);
+                if ((int) $requestStmt->fetchColumn() !== $pendingRequestStatusId) {
+                    $this->db->rollBack();
+                    return false;
+                }
+            }
+
             // Lignes de la demande : id => [id_equipment, quantity]
             $itemsStmt = $this->db->prepare(
-                "SELECT id, id_equipment, quantity FROM " . TableNames::LOAN_REQUEST_ITEM . " WHERE id_request = :id"
+                "SELECT ri.id, ri.id_equipment, ri.quantity
+                 FROM " . TableNames::LOAN_REQUEST_ITEM . " ri
+                 INNER JOIN " . TableNames::EQUIPMENT . " e ON e.id = ri.id_equipment
+                 WHERE ri.id_request = :id AND e.archived_at IS NULL"
             );
             $itemsStmt->execute([':id' => $requestId]);
             $requestItems = [];
@@ -171,13 +206,28 @@ class LoanModel
 
             // Vérifie que chaque ligne reçoit exactement la quantité demandée
             $counts = [];
+            $assignedUnits = [];
             foreach ($assignments as $a) {
-                $riId = (int) $a['id_request_item'];
+                if (!\is_array($a)) {
+                    $this->db->rollBack();
+                    return false;
+                }
+                $riId = (int) ($a['id_request_item'] ?? 0);
+                $unitId = (int) ($a['id_equipment_unit'] ?? 0);
+                if ($riId < 1 || $unitId < 1 || isset($assignedUnits[$unitId])) {
+                    $this->db->rollBack();
+                    return false;
+                }
                 if (!isset($requestItems[$riId])) {
                     $this->db->rollBack();
                     return false;
                 }
+                $assignedUnits[$unitId] = true;
                 $counts[$riId] = ($counts[$riId] ?? 0) + 1;
+            }
+            if (\count($requestItems) === 0) {
+                $this->db->rollBack();
+                return false;
             }
             foreach ($requestItems as $riId => $ri) {
                 if (($counts[$riId] ?? 0) !== $ri['quantity']) {
@@ -207,7 +257,9 @@ class LoanModel
                 "UPDATE " . TableNames::EQUIPMENT_UNIT . "
                  SET status = 'EMPRUNTE'
                  WHERE id = :id AND id_equipment = :id_equipment
-                   AND status = 'DISPONIBLE' AND condition IN ('NEUF', 'BON')"
+                   AND status = 'DISPONIBLE' AND condition IN ('NEUF', 'BON')
+                   AND EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT . " e
+                               WHERE e.id = :id_equipment AND e.archived_at IS NULL)"
             );
 
             foreach ($assignments as $a) {
@@ -231,9 +283,18 @@ class LoanModel
 
             if ($approvedRequestStatusId !== null) {
                 $reqStmt = $this->db->prepare(
-                    "UPDATE " . TableNames::LOAN_REQUEST . " SET id_status = :id_status WHERE id = :id"
+                    "UPDATE " . TableNames::LOAN_REQUEST . " SET id_status = :id_status
+                     WHERE id = :id" . ($pendingRequestStatusId !== null ? " AND id_status = :pending_status" : '')
                 );
-                $reqStmt->execute([':id_status' => $approvedRequestStatusId, ':id' => $requestId]);
+                $requestParams = [':id_status' => $approvedRequestStatusId, ':id' => $requestId];
+                if ($pendingRequestStatusId !== null) {
+                    $requestParams[':pending_status'] = $pendingRequestStatusId;
+                }
+                $reqStmt->execute($requestParams);
+                if ($pendingRequestStatusId !== null && $reqStmt->rowCount() === 0) {
+                    $this->db->rollBack();
+                    return false;
+                }
             }
 
             $this->db->commit();
@@ -242,6 +303,7 @@ class LoanModel
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
+            error_log('Loan creation failed: ' . $e->getMessage());
             return false;
         }
     }
@@ -254,10 +316,75 @@ class LoanModel
 
     public function updateDueDate(int $loanId, string $dueAt): bool
     {
-        $stmt = $this->db->prepare(
-            "UPDATE " . TableNames::LOAN . " SET due_at = :due_at WHERE id = :id AND :due_at2 > borrowed_at"
-        );
-        return $stmt->execute([':due_at' => $dueAt, ':due_at2' => $dueAt, ':id' => $loanId]) && $stmt->rowCount() > 0;
+        $loan = $this->getById($loanId);
+        return $loan !== null && $this->updateDates($loanId, (string) $loan['borrowed_at'], $dueAt);
+    }
+
+    public function updateDates(int $loanId, string $borrowedAt, string $dueAt): bool
+    {
+        $borrowed = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $borrowedAt);
+        $due = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $dueAt);
+        if ($loanId < 1 || $borrowed === false || $borrowed->format('Y-m-d H:i:s') !== $borrowedAt ||
+            $due === false || $due->format('Y-m-d H:i:s') !== $dueAt || $dueAt <= $borrowedAt ||
+            $borrowed > new \DateTimeImmutable()) {
+            return false;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $loanStmt = $this->db->prepare(
+                "SELECT id_request FROM " . TableNames::LOAN . " WHERE id = :id"
+            );
+            $loanStmt->execute([':id' => $loanId]);
+            $requestId = $loanStmt->fetchColumn();
+            if ($requestId === false) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN . "
+                 SET borrowed_at = :borrowed_at, due_at = :due_at
+                 WHERE id = :id
+                   AND NOT EXISTS (
+                        SELECT 1 FROM " . TableNames::RETURN_RECORD . " rr
+                        WHERE rr.id_loan = :loan_id AND rr.returned_at < :borrowed_at_check
+                   )"
+            );
+            $stmt->execute([
+                ':borrowed_at' => $borrowedAt,
+                ':due_at' => $dueAt,
+                ':id' => $loanId,
+                ':loan_id' => $loanId,
+                ':borrowed_at_check' => $borrowedAt,
+            ]);
+            if ($stmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $requestStmt = $this->db->prepare(
+                "UPDATE " . TableNames::LOAN_REQUEST . "
+                 SET expected_return_date = :expected_return_date WHERE id = :id"
+            );
+            $requestStmt->execute([
+                ':expected_return_date' => substr($dueAt, 0, 10),
+                ':id' => (int) $requestId,
+            ]);
+            if ($requestStmt->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Unable to update loan dates: ' . $e->getMessage());
+            return false;
+        }
     }
 
     /** Prêts en retard : échéance dépassée et au moins une unité pas encore rendue. */

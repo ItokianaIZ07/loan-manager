@@ -52,7 +52,7 @@ class CategoryModel
     {
         try {
             $stmt = $this->db->prepare("UPDATE " . TableNames::CATEGORY . " SET name = :name WHERE id = :id");
-            return $stmt->execute([':name' => trim($name), ':id' => $id]);
+            return $stmt->execute([':name' => trim($name), ':id' => $id]) && $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }

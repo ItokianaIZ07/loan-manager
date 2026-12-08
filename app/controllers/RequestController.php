@@ -1,58 +1,316 @@
 <?php
 declare(strict_types=1);
+
 namespace App\Controllers;
+
+use app\models\EquipmentModel;
+use app\models\EquipmentUnitModel;
+use app\models\LoanModel;
+use app\models\LoanRequestModel;
+use app\models\LoanStatusModel;
+use app\models\RequestStatusModel;
+use flight\Engine;
+use PDO;
 
 class RequestController
 {
-    private function equipment(): array
+    private Engine $app;
+    private PDO $db;
+
+    public function __construct(Engine $app, PDO $db)
     {
-        return [
-            ['id'=>1,'name'=>'Ordinateur portable HP ProBook','available_quantity'=>8],
-            ['id'=>2,'name'=>'Vidéoprojecteur Epson','available_quantity'=>4],
-            ['id'=>3,'name'=>'Appareil photo Canon','available_quantity'=>2],
-            ['id'=>4,'name'=>'Microphone sans fil','available_quantity'=>5]
-        ];
+        $this->app = $app;
+        $this->db = $db;
     }
 
-    public function index(): void
+    public function index(array $user): void
     {
-        render_page('requests/index.php', ['title'=>'Mes demandes','pageHeading'=>'Mes demandes','currentUser'=>current_user(),'requests'=>[
-            ['id'=>1042,'date'=>'04/12/2026','items'=>'2 équipements','return'=>'12/12/2026','status'=>'EN_ATTENTE'],
-            ['id'=>1038,'date'=>'01/12/2026','items'=>'1 équipement','return'=>'08/12/2026','status'=>'ACCEPTEE'],
-            ['id'=>1029,'date'=>'25/11/2026','items'=>'3 équipements','return'=>'29/11/2026','status'=>'REFUSEE']
-        ]]);
+        $isAdmin = ($user['role_label'] ?? '') === 'ADMINISTRATEUR';
+        $model = new LoanRequestModel($this->db);
+        $requests = $model->searchPaginated($isAdmin ? null : (int) $user['id'], null, 1, 100)['items'];
+
+        foreach ($requests as &$request) {
+            $requestItems = $model->getItemsByRequestId((int) $request['id']);
+            $request['date'] = date('d/m/Y', strtotime($request['requested_at']));
+            $request['return'] = date('d/m/Y', strtotime($request['expected_return_date']));
+            $request['status'] = $request['status_name'];
+            $request['items'] = implode(', ', array_map(
+                static fn(array $item): string => (int) $item['quantity'] . ' × ' . $item['equipment_name'],
+                $requestItems
+            ));
+        }
+        unset($request);
+
+        render_page('requests/index.php', [
+            'title' => $isAdmin ? 'Toutes les demandes' : 'Mes demandes',
+            'pageHeading' => 'Mes demandes',
+            'currentUser' => $user,
+            'requests' => $requests,
+            'isAdmin' => $isAdmin,
+        ]);
     }
 
-    public function create(): void
+    public function create(array $user): void
     {
-        render_page('requests/create.php', ['title'=>'Nouvelle demande','pageHeading'=>'Nouvelle demande','currentUser'=>current_user(),'equipments'=>$this->equipment()]);
+        render_page('requests/create.php', [
+            'title' => 'Nouvelle demande',
+            'pageHeading' => 'Nouvelle demande',
+            'currentUser' => $user,
+            'equipments' => (new EquipmentModel($this->db))->getBorrowableEquipment(),
+            'minDate' => date('Y-m-d'),
+        ]);
     }
 
-    public function store(): void
+    public function store(array $user): void
     {
-        // TODO : valider les dates/quantités et créer loan_request + loan_request_item dans une transaction.
-        Flight::redirect('/requests');
+        $reason = \is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+        $desiredDate = \is_string($_POST['desired_borrow_date'] ?? null) ? trim($_POST['desired_borrow_date']) : '';
+        $returnDate = \is_string($_POST['expected_return_date'] ?? null) ? trim($_POST['expected_return_date']) : '';
+        $rawItems = $_POST['items'] ?? [];
+
+        if ($reason === '' || \strlen($reason) > 2000 ||
+            !$this->isDate($desiredDate) || !$this->isDate($returnDate) ||
+            $desiredDate < date('Y-m-d') || $returnDate <= $desiredDate ||
+            !\is_array($rawItems) || \count($rawItems) === 0) {
+            $this->fail('/requests/create', 'Vérifiez le motif, les dates et les équipements demandés.');
+            return;
+        }
+
+        $equipmentModel = new EquipmentModel($this->db);
+        $items = [];
+        foreach ($rawItems as $rawItem) {
+            if (!\is_array($rawItem)) {
+                $this->fail('/requests/create', 'La liste des équipements est invalide.');
+                return;
+            }
+            $rawEquipmentId = $rawItem['id_equipment'] ?? null;
+            $rawQuantity = $rawItem['quantity'] ?? null;
+            $equipmentId = \is_scalar($rawEquipmentId) ? filter_var($rawEquipmentId, FILTER_VALIDATE_INT) : false;
+            $quantity = \is_scalar($rawQuantity) ? filter_var($rawQuantity, FILTER_VALIDATE_INT) : false;
+            $equipment = $equipmentId ? $equipmentModel->getById((int) $equipmentId) : null;
+            if (!$equipment || !$quantity || $quantity < 1 ||
+                $quantity > (int) $equipment['available_quantity']) {
+                $this->fail('/requests/create', 'Un équipement est indisponible ou sa quantité dépasse le stock disponible.');
+                return;
+            }
+            $items[(int) $equipmentId] = ($items[(int) $equipmentId] ?? 0) + (int) $quantity;
+        }
+
+        foreach ($items as $equipmentId => $quantity) {
+            $equipment = $equipmentModel->getById((int) $equipmentId);
+            if (!$equipment || $quantity > (int) $equipment['available_quantity']) {
+                $this->fail('/requests/create', 'La quantité demandée dépasse le stock disponible.');
+                return;
+            }
+        }
+
+        $pendingStatus = (new RequestStatusModel($this->db))->getByName('EN_ATTENTE');
+        if (!$pendingStatus) {
+            error_log('Missing EN_ATTENTE request status; initialize database/db.sql.');
+            $this->fail('/requests/create', 'Le service de demandes est indisponible.');
+            return;
+        }
+
+        $requestItems = [];
+        foreach ($items as $equipmentId => $quantity) {
+            $requestItems[] = ['id_equipment' => (int) $equipmentId, 'quantity' => $quantity];
+        }
+        $requestId = (new LoanRequestModel($this->db))->create(
+            (int) $user['id'],
+            (int) $pendingStatus['id'],
+            $reason,
+            $desiredDate,
+            $returnDate,
+            $requestItems
+        );
+
+        if ($requestId === false) {
+            $this->fail('/requests/create', 'La demande n’a pas pu être enregistrée. Réessayez.');
+            return;
+        }
+
+        $_SESSION['flash_success'] = 'Votre demande de prêt a été envoyée.';
+        $this->app->redirect('/requests/' . $requestId);
     }
 
-    public function show(int $id): void
+    public function show(int $id, array $user): void
     {
-        render_page('requests/show.php', ['title'=>'Demande #'.$id,'pageHeading'=>'Détail de la demande','currentUser'=>current_user(),'request'=>[
-            'id'=>$id,'reason'=>'Travaux pratiques et préparation de présentation.','status'=>'EN_ATTENTE','requested_at'=>'04/12/2026','borrow_date'=>'08/12/2026','return_date'=>'12/12/2026',
-            'items'=>[['name'=>'Ordinateur portable HP ProBook','quantity'=>2],['name'=>'Vidéoprojecteur Epson','quantity'=>1]]
-        ]]);
+        $model = new LoanRequestModel($this->db);
+        $request = $model->getById($id);
+        if (!$request) {
+            $this->app->halt(404, 'Demande introuvable');
+            return;
+        }
+        if (!$this->canView($request, $user)) {
+            $this->app->halt(403, 'Accès refusé');
+            return;
+        }
+
+        $request['status'] = $request['status_name'];
+        $request['borrow_date'] = date('d/m/Y', strtotime($request['desired_borrow_date']));
+        $request['return_date'] = date('d/m/Y', strtotime($request['expected_return_date']));
+        $request['requested_at'] = date('d/m/Y H:i', strtotime($request['requested_at']));
+        $request['items'] = $model->getItemsByRequestId($id);
+        $request['loan_id'] = ($loan = (new LoanModel($this->db))->getByRequestId($id)) ? (int) $loan['id'] : null;
+
+        render_page('requests/show.php', [
+            'title' => 'Demande #' . $id,
+            'pageHeading' => 'Détail de la demande',
+            'currentUser' => $user,
+            'request' => $request,
+            'isAdmin' => ($user['role_label'] ?? '') === 'ADMINISTRATEUR',
+        ]);
     }
 
-    public function review(): void
+    public function review(array $user): void
     {
-        render_page('requests/review.php', ['title'=>'Demandes à traiter','pageHeading'=>'Demandes à traiter','currentUser'=>current_user(),'requests'=>[
-            ['id'=>1042,'person'=>'Rakoto Aina','equipment'=>'2 × Ordinateur HP, 1 × Vidéoprojecteur','date'=>'08/12/2026','status'=>'EN_ATTENTE'],
-            ['id'=>1041,'person'=>'Rasoanaivo Hery','equipment'=>'1 × Appareil photo Canon','date'=>'09/12/2026','status'=>'EN_ATTENTE']
-        ]], 'layouts/admin.php');
+        $statuses = new RequestStatusModel($this->db);
+        $pending = $statuses->getByName('EN_ATTENTE');
+        if (!$pending) {
+            error_log('Missing EN_ATTENTE request status; initialize database/db.sql.');
+            $this->fail('/requests', 'Le service de demandes est indisponible.');
+            return;
+        }
+
+        $model = new LoanRequestModel($this->db);
+        $requests = $model->searchPaginated(null, (int) $pending['id'], 1, 100)['items'];
+        foreach ($requests as &$request) {
+            $items = $model->getItemsByRequestId((int) $request['id']);
+            $request['person'] = $request['first_name'] . ' ' . $request['last_name'];
+            $request['date'] = date('d/m/Y', strtotime($request['desired_borrow_date']));
+            $request['equipment'] = implode(', ', array_map(
+                static fn(array $item): string => (int) $item['quantity'] . ' × ' . $item['equipment_name'],
+                $items
+            ));
+            $request['status'] = $request['status_name'];
+        }
+        unset($request);
+
+        render_page('requests/review.php', [
+            'title' => 'Demandes à traiter',
+            'pageHeading' => 'Demandes à traiter',
+            'currentUser' => $user,
+            'requests' => $requests,
+        ]);
     }
 
-    public function decision(int $id): void
+    public function decision(int $id, array $user): void
     {
-        // TODO : vérifier le rôle, enregistrer ACCEPTÉE/REFUSÉE et le motif de refus.
-        Flight::redirect('/admin/requests');
+        if (($user['role_label'] ?? '') !== 'ADMINISTRATEUR') {
+            $this->app->halt(403, 'Accès refusé');
+            return;
+        }
+
+        $requestModel = new LoanRequestModel($this->db);
+        $request = $requestModel->getById($id);
+        if (!$request || $request['status_name'] !== 'EN_ATTENTE') {
+            $this->fail('/admin/requests', 'Cette demande n’est plus en attente ou n’existe pas.');
+            return;
+        }
+
+        $decisionValue = $_POST['decision'] ?? null;
+        $decision = \is_string($decisionValue) ? strtoupper(trim($decisionValue)) : '';
+        if ($decision === 'REFUSER' || $decision === 'REFUSEE') {
+            $reasonValue = $_POST['rejection_reason'] ?? null;
+            $reason = \is_string($reasonValue) ? trim($reasonValue) : '';
+            $rejectedStatus = (new RequestStatusModel($this->db))->getByName('REFUSEE');
+            if (!$rejectedStatus || \strlen($reason) > 1000 ||
+                !$requestModel->reject($id, (int) $rejectedStatus['id'], $reason)) {
+                $this->fail('/requests/manage', 'Indiquez un motif de refus et vérifiez que la demande est toujours en attente.');
+                return;
+            }
+            $_SESSION['flash_success'] = 'La demande a été refusée.';
+            $this->app->redirect('/requests/' . $id);
+            return;
+        }
+
+        if ($decision !== 'ACCEPTER' && $decision !== 'ACCEPTEE') {
+            $this->fail('/requests/' . $id, 'Décision invalide.');
+            return;
+        }
+
+        if ($request['expected_return_date'] <= date('Y-m-d') ||
+            $request['desired_borrow_date'] > date('Y-m-d')) {
+            $this->fail('/requests/' . $id, 'Le prêt ne peut être remis qu’à partir de la date souhaitée, avec une échéance future.');
+            return;
+        }
+
+        $requestItems = $requestModel->getItemsByRequestId($id);
+        $unitModel = new EquipmentUnitModel($this->db);
+        $assignments = [];
+        foreach ($requestItems as $requestItem) {
+            $units = $unitModel->getAvailableByEquipmentId(
+                (int) $requestItem['id_equipment'],
+                (int) $requestItem['quantity']
+            );
+            if (\count($units) !== (int) $requestItem['quantity']) {
+                $this->fail('/requests/' . $id, 'Le stock disponible ne permet plus d’honorer cette demande.');
+                return;
+            }
+            foreach ($units as $unit) {
+                $assignments[] = [
+                    'id_request_item' => (int) $requestItem['id'],
+                    'id_equipment_unit' => (int) $unit['id'],
+                ];
+            }
+        }
+
+        $requestStatuses = new RequestStatusModel($this->db);
+        $approvedStatus = $requestStatuses->getByName('ACCEPTEE');
+        $pendingStatus = $requestStatuses->getByName('EN_ATTENTE');
+        $loanStatus = (new LoanStatusModel($this->db))->getByLabel('EN_COURS');
+        if (!$approvedStatus || !$pendingStatus || !$loanStatus) {
+            error_log('Missing loan workflow statuses; initialize database/db.sql.');
+            $this->fail('/requests/' . $id, 'Le service de prêts est indisponible.');
+            return;
+        }
+
+        $loanId = (new LoanModel($this->db))->createFromRequest(
+            $id,
+            (int) $loanStatus['id'],
+            date('Y-m-d H:i:s'),
+            $request['expected_return_date'] . ' 23:59:59',
+            $assignments,
+            (int) $approvedStatus['id'],
+            (int) $pendingStatus['id']
+        );
+        if ($loanId === false) {
+            $this->fail('/requests/' . $id, 'La demande n’a pas pu être transformée en prêt. Le stock a pu changer, veuillez réessayer.');
+            return;
+        }
+
+        $_SESSION['flash_success'] = 'La demande a été acceptée et le matériel attribué.';
+        $this->app->redirect('/loans/' . $loanId);
+    }
+
+    public function cancel(int $id, array $user): void
+    {
+        $cancelledStatus = (new RequestStatusModel($this->db))->getByName('ANNULEE');
+        $request = (new LoanRequestModel($this->db))->getById($id);
+        if (!$request || !$cancelledStatus || !$this->canView($request, $user) ||
+            !((new LoanRequestModel($this->db))->cancelPending($id, (int) $user['id'], (int) $cancelledStatus['id']))) {
+            $this->fail('/requests', 'Seule votre demande en attente peut être annulée.');
+            return;
+        }
+        $_SESSION['flash_success'] = 'La demande a été annulée.';
+        $this->app->redirect('/requests/' . $id);
+    }
+
+    private function canView(array $request, array $user): bool
+    {
+        return (int) $request['id_user'] === (int) $user['id'] ||
+            ($user['role_label'] ?? '') === 'ADMINISTRATEUR';
+    }
+
+    private function isDate(string $value): bool
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        return $date !== false && $date->format('Y-m-d') === $value;
+    }
+
+    private function fail(string $url, string $message): void
+    {
+        $_SESSION['flash_error'] = $message;
+        $this->app->redirect($url);
     }
 }

@@ -29,7 +29,8 @@ class EquipmentModel
         return "(SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
                  WHERE eu.id_equipment = e.id AND eu.status <> 'RETIRE') AS total_quantity,
                 (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
-                 WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE') AS available_quantity";
+                 WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE'
+                   AND eu.condition IN ('NEUF', 'BON')) AS available_quantity";
     }
 
     public function searchPaginated(
@@ -72,7 +73,8 @@ class EquipmentModel
         }
 
         $availableExists = "EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
-                                    WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE')";
+                                    WHERE eu.id_equipment = e.id AND eu.status = 'DISPONIBLE'
+                                      AND eu.condition IN ('NEUF', 'BON'))";
         if ($onlyAvailable === true) {
             $where[] = $availableExists;
         } elseif ($onlyAvailable === false) {
@@ -128,6 +130,25 @@ class EquipmentModel
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
+    }
+
+    public function getBorrowableEquipment(): array
+    {
+        $stmt = $this->db->query(
+            "SELECT e.id, e.name,
+                    (SELECT COUNT(*) FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                     WHERE eu.id_equipment = e.id
+                       AND eu.status = 'DISPONIBLE'
+                       AND eu.condition IN ('NEUF', 'BON')) AS available_quantity
+             FROM " . TableNames::EQUIPMENT . " e
+             WHERE e.archived_at IS NULL
+               AND EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                           WHERE eu.id_equipment = e.id
+                             AND eu.status = 'DISPONIBLE'
+                             AND eu.condition IN ('NEUF', 'BON'))
+             ORDER BY e.name ASC"
+        );
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** Crée l'équipement et, si $initialUnits > 0, autant d'unités (condition NEUF/BON, DISPONIBLE). */
@@ -201,7 +222,7 @@ class EquipmentModel
                 ':purchase_price' => $purchasePrice,
                 ':id_category'    => $idCategory,
                 ':id'             => $id,
-            ]);
+            ]) && $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }

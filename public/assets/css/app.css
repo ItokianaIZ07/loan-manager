@@ -97,6 +97,7 @@ a {
 .nav-menu {
   display: grid;
   gap: 5px;
+  overflow-y: auto;
 }
 .nav-link {
   height: 44px;
@@ -1229,6 +1230,82 @@ tbody tr:last-child td {
     margin: 0;
 }
 
+.stock-add-form {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    flex: 1 1 100%;
+    gap: 10px;
+    max-width: 720px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.stock-adjust-form {
+    flex-basis: 100%;
+}
+
+.stock-adjust-form small {
+    flex: 1 1 100%;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.stock-add-form .field {
+    flex: 0 1 150px;
+    min-width: 110px;
+    margin: 0;
+}
+
+.management-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+}
+
+.management-card {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    color: var(--ink);
+    text-decoration: none;
+    background: #fff;
+}
+
+.management-card:hover {
+    border-color: #9ab5f4;
+}
+
+.management-card > span:not(.row-link) {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.management-notice {
+    margin: 0 0 16px;
+    padding: 10px 12px;
+    border: 1px solid #f1d59d;
+    border-radius: 7px;
+    color: #765314;
+    background: #fff9eb;
+    font-size: 11px;
+}
+
+.stock-add-form .field input,
+.stock-add-form .field select,
+.stock-add-form .btn {
+    min-height: 38px;
+}
+
+.stock-add-form .field input,
+.stock-add-form .field select {
+    padding: 8px 10px;
+}
+
 .btn[disabled] {
     opacity: 0.55;
     cursor: not-allowed;
@@ -1237,5 +1314,375 @@ tbody tr:last-child td {
 @media (max-width: 760px) {
     .detail-meta-grid {
         grid-template-columns: 1fr;
+    }
+
+    .stock-add-form {
+        width: 100%;
+    }
+
+    .stock-add-form .field {
+        flex: 1 1 130px;
+    }
+
+    .stock-add-form .btn {
+        flex: 1 1 100%;
+    }
+}
+
+
+/* =========================================================
+   UTILISATEURS : RECHERCHE ET FILTRES
+========================================================= */
+
+.filters-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 14px;
+    padding: 2px;
+}
+
+.filter-search {
+    flex: 2;
+    min-width: 220px;
+}
+
+.filter-group {
+    flex: 1;
+    min-width: 145px;
+}
+
+.filter-search label,
+.filter-group label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #4b586d;
+}
+
+.filter-search input,
+.filter-group select {
+    width: 100%;
+    height: 39px;
+    padding: 0 11px;
+    border: 1px solid #e3e8ef;
+    border-radius: 7px;
+    background: #fff;
+    color: #344056;
+    font-size: 11px;
+    outline: none;
+    transition: 0.2s;
+}
+
+.filter-search input:focus,
+.filter-group select:focus {
+    border-color: #80a5f8;
+    box-shadow: 0 0 0 3px #2563eb12;
+}
+
+.filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filter-actions .btn {
+    height: 39px;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   UTILISATEURS : INFORMATIONS DU TABLEAU
+========================================================= */
+
+.table-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 0 15px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid var(--line);
+}
+
+.table-summary p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.table-summary strong {
+    color: var(--navy);
+    font-weight: 700;
+}
+
+tbody tr {
+    transition: background 0.15s ease;
+}
+
+tbody tr:hover {
+    background: #f8faff;
+}
+
+tbody td strong {
+    color: var(--navy);
+}
+
+.status.unavailable {
+    background: #fff0ef;
+    color: var(--red);
+}
+
+.empty-state {
+    text-align: center;
+    padding: 35px 15px !important;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* =========================================================
+   PAGINATION UTILISATEURS
+========================================================= */
+
+.pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 15px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+
+.pagination-pages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.pagination-link {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid #e3e8ef;
+    border-radius: 7px;
+    background: #fff;
+    color: #586579;
+    font-size: 10px;
+    font-weight: 700;
+    transition: 0.2s;
+}
+
+.pagination-link:hover:not(.disabled) {
+    border-color: #b9cdf8;
+    background: #edf3ff;
+    color: var(--blue);
+}
+
+.pagination-link.active {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+}
+
+.pagination-link.disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.pagination-dots {
+    color: var(--muted);
+    padding: 0 3px;
+    font-size: 11px;
+}
+
+/* =========================================================
+   FICHE DÉTAILLÉE UTILISATEUR
+========================================================= */
+
+.detail-panel {
+    display: block;
+    padding: 25px;
+}
+
+.user-profile-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.user-profile-header .avatar-large {
+    width: 68px;
+    height: 68px;
+    font-size: 23px;
+    background: #e9efff;
+    color: var(--blue);
+    border-radius: 14px;
+}
+
+.user-profile-info {
+    min-width: 0;
+}
+
+.user-profile-info h2 {
+    font: 800 19px Manrope, sans-serif;
+    color: var(--navy);
+    margin: 0 0 4px;
+}
+
+.user-profile-info p {
+    margin: 0 0 10px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.detail-divider {
+    height: 1px;
+    background: var(--line);
+    margin: 25px 0;
+}
+
+.detail-section h3 {
+    font: 700 13px Manrope, sans-serif;
+    color: var(--navy);
+    margin: 0 0 19px;
+}
+
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 30px;
+}
+
+.detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.detail-item span {
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.detail-item strong {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   ACCESSIBILITÉ ET INTERACTIONS
+========================================================= */
+
+.filter-search input:focus-visible,
+.filter-group select:focus-visible,
+.pagination-link:focus-visible,
+.btn:focus-visible {
+    outline: 3px solid #2563eb35;
+    outline-offset: 2px;
+}
+
+.btn-secondary:hover {
+    background: #f8faff;
+    border-color: #cbd6e5;
+}
+
+/* =========================================================
+   RESPONSIVE : TABLETTES ET MOBILES
+========================================================= */
+
+@media (max-width: 1100px) {
+    .filters-form {
+        gap: 12px;
+    }
+
+    .filter-search {
+        flex-basis: 100%;
+    }
+}
+
+@media (max-width: 760px) {
+    .filters-form {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .filter-search,
+    .filter-group {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .filter-actions {
+        width: 100%;
+    }
+
+    .filter-actions .btn {
+        flex: 1;
+    }
+
+    .table-summary {
+        align-items: flex-start;
+    }
+
+    .pagination {
+        justify-content: center;
+    }
+
+    .pagination-pages {
+        justify-content: center;
+    }
+
+    .detail-panel {
+        padding: 18px;
+    }
+
+    .detail-grid {
+        grid-template-columns: 1fr;
+        gap: 17px;
+    }
+
+    .user-profile-header {
+        align-items: flex-start;
+    }
+
+    .user-profile-info h2 {
+        font-size: 16px;
+    }
+
+    .detail-divider {
+        margin: 20px 0;
+    }
+}
+
+@media (max-width: 420px) {
+    .stock-add-form .field {
+        flex-basis: 100%;
+    }
+    .pagination-link {
+        min-width: 30px;
+        height: 31px;
+        padding: 0 7px;
+    }
+
+    .user-profile-header .avatar-large {
+        width: 54px;
+        height: 54px;
+        font-size: 19px;
+    }
+
+    .table-summary {
+        flex-direction: column;
     }
 }

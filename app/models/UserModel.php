@@ -47,11 +47,13 @@ class UserModel
         }
 
         if ($idRole === null) {
-            $roleStmt = $this->db->prepare("SELECT id FROM " . TableNames::ROLE . " WHERE label = 'member' LIMIT 1");
-            $roleStmt->execute();
+            $roleStmt = $this->db->prepare(
+                "SELECT id FROM " . TableNames::ROLE . " WHERE label = :label LIMIT 1"
+            );
+            $roleStmt->execute([':label' => 'ETUDIANT']);
             $roleId = $roleStmt->fetchColumn();
             if ($roleId === false) {
-                return false; // id_role est NOT NULL
+                return false;
             }
             $idRole = (int) $roleId;
         }
@@ -105,11 +107,16 @@ class UserModel
     public function updatePassword(int $userId, string $newPassword): bool
     {
         try {
-            $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET password = :password WHERE id = :id");
-            return $stmt->execute([
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::USER . "
+                SET password = :password
+                WHERE id = :id"
+            );
+            $stmt->execute([
                 ':password' => password_hash($newPassword, PASSWORD_DEFAULT),
-                ':id'       => $userId,
+                ':id' => $userId
             ]);
+            return $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }
@@ -143,6 +150,17 @@ class UserModel
         ?string $studentNumber,
         ?int $idDepartment
     ): bool {
+        if ($this->existsForAnotherUser('email', $email, $userId)) {
+            return false;
+        }
+
+        if (
+            $studentNumber !== null &&
+            trim($studentNumber) !== '' &&
+            $this->existsForAnotherUser('student_number', $studentNumber, $userId)
+        ) {
+            return false;
+        }
         try {
             $stmt = $this->db->prepare(
                 "UPDATE " . TableNames::USER . "
@@ -174,10 +192,22 @@ class UserModel
         }
     }
 
-    public function setActive(int $userId, bool $active): bool
-    {
-        $stmt = $this->db->prepare("UPDATE " . TableNames::USER . " SET is_active = :active WHERE id = :id");
-        return $stmt->execute([':active' => $active ? 1 : 0, ':id' => $userId]);
+    public function setActive(int $userId, bool $active): bool {
+        try {
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::USER . "
+                SET is_active = :active
+                WHERE id = :id"
+            );
+            $stmt->execute([
+                ':active' => $active ? 1 : 0,
+                ':id' => $userId
+            ]);
+            return $stmt->rowCount() > 0;
+
+        } catch (PDOException $e) {
+            return false;
+        }
     }
 
     public function getAll(): array
@@ -186,12 +216,165 @@ class UserModel
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+
+    public function getPaginated(
+        array $filters = [],
+        int $page = 1,
+        int $perPage = 10
+    ): array {
+        $page = max(1, $page);
+        $perPage = in_array($perPage, [5, 10, 20, 50], true)
+            ? $perPage
+            : 10;
+
+        $where = [];
+        $params = [];
+
+        // Recherche globale
+        $search = trim($filters['search'] ?? '');
+
+        if ($search !== '') {
+            $where[] = "(
+                u.username LIKE :search_username
+                OR u.first_name LIKE :search_first_name
+                OR u.last_name LIKE :search_last_name
+                OR u.email LIKE :search_email
+                OR u.student_number LIKE :search_student
+            )";
+
+            $keyword = '%' . $search . '%';
+
+            $params['search_username'] = $keyword;
+            $params['search_first_name'] = $keyword;
+            $params['search_last_name'] = $keyword;
+            $params['search_email'] = $keyword;
+            $params['search_student'] = $keyword;
+        }
+
+        if (!empty($filters['role_id'])) {
+            $where[] = "u.id_role = :role_id";
+            $params['role_id'] = (int) $filters['role_id'];
+        }
+
+        if (!empty($filters['department_id'])) {
+            $where[] = "u.id_department = :department_id";
+            $params['department_id'] = (int) $filters['department_id'];
+        }
+
+        if (isset($filters['is_active']) && $filters['is_active'] !== '') {
+            $where[] = "u.is_active = :is_active";
+            $params['is_active'] = (int) $filters['is_active'];
+        }
+
+        $whereSql = !empty($where)
+            ? ' WHERE ' . implode(' AND ', $where)
+            : '';
+
+        $countSql = "
+            SELECT COUNT(*)
+            FROM " . TableNames::USER . " u
+            $whereSql
+        ";
+
+        $countStmt = $this->db->prepare($countSql);
+
+        foreach ($params as $key => $value) {
+            $countStmt->bindValue(
+                ':' . $key,
+                $value,
+                is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR
+            );
+        }
+
+        $countStmt->execute();
+        $total = (int) $countStmt->fetchColumn();
+
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = min($page, $totalPages);
+
+        $offset = ($page - 1) * $perPage;
+
+        $sql = "
+            SELECT
+                u.id,
+                u.username,
+                u.first_name,
+                u.last_name,
+                u.email,
+                u.phone,
+                u.student_number,
+                u.id_role,
+                u.id_department,
+                u.is_active,
+                u.created_at,
+                r.label AS role_label,
+                d.name AS department_name
+            FROM " . TableNames::USER . " u
+            INNER JOIN " . TableNames::ROLE . " r
+                ON r.id = u.id_role
+            LEFT JOIN " . TableNames::DEPARTMENT . " d
+                ON d.id = u.id_department
+            $whereSql
+            ORDER BY u.created_at DESC
+            LIMIT :limit OFFSET :offset
+        ";
+
+        $stmt = $this->db->prepare($sql);
+
+        foreach ($params as $key => $value) {
+            $stmt->bindValue(
+                ':' . $key,
+                $value,
+                is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR
+            );
+        }
+
+        $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+
+        $stmt->execute();
+
+        return [
+            'users' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+            'total' => $total,
+            'page' => $page,
+            'perPage' => $perPage,
+            'totalPages' => $totalPages
+        ];
+    }
+
+
     public function getById(int $id): ?array
     {
         $stmt = $this->db->prepare($this->baseSelect() . " WHERE u.id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
+    }
+
+    private function existsForAnotherUser(
+        string $column,
+        string $value,
+        int $userId
+    ): bool {
+        $allowedColumns = ['email', 'student_number'];
+
+        if (!in_array($column, $allowedColumns, true)) {
+            return false;
+        }
+
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*)
+            FROM " . TableNames::USER . "
+            WHERE $column = :value AND id != :id"
+        );
+
+        $stmt->execute([
+            ':value' => trim($value),
+            ':id' => $userId
+        ]);
+
+        return (int) $stmt->fetchColumn() > 0;
     }
 
     public function existsByUsername(string $username): bool

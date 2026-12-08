@@ -2,49 +2,138 @@
 declare(strict_types=1);
 namespace App\Controllers;
 
+use app\models\EquipmentModel;
+use app\models\LoanModel;
+use app\models\LoanRequestItemModel;
+use app\models\LoanRequestModel;
+use app\models\LoanStatusModel;
+use app\models\RequestStatusModel;
+use app\services\StatusLabels;
 use flight\Engine;
 use PDO;
 
 class DashboardController
 {
-
     private Engine $app;
     private PDO $db;
 
-    public function __construct($app, $db){
+    public function __construct($app, $db)
+    {
         $this->app = $app;
         $this->db = $db;
     }
 
+    /** Dashboard de l'utilisateur connecté (étudiant / enseignant). */
     public function index(): void
     {
-        $data = [
-            'title' => 'Tableau de bord',
-            'pageHeading' => 'Tableau de bord',
-            'currentUser' => current_user(),
-            'stats' => ['requests' => 5, 'pending' => 2, 'active_loans' => 1, 'late_loans' => 0],
-            'requests' => [
-                ['id' => 1042, 'requested_at' => '2026-12-04', 'expected_return_date' => '2026-12-12', 'status' => 'EN_ATTENTE'],
-                ['id' => 1038, 'requested_at' => '2026-12-01', 'expected_return_date' => '2026-12-08', 'status' => 'ACCEPTEE'],
-                ['id' => 1029, 'requested_at' => '2026-11-25', 'expected_return_date' => '2026-11-29', 'status' => 'TERMINEE']
-            ]
+        $user = current_user();
+        $userId = (int) ($user['id'] ?? 0);
+
+        $requestModel = new LoanRequestModel($this->db);
+        $loanModel = new LoanModel($this->db);
+
+        $pendingId = $this->requestStatusId(StatusLabels::REQUEST_PENDING);
+        $activeId = $this->loanStatusId(StatusLabels::LOAN_ACTIVE);
+
+        $myRequests = $requestModel->searchPaginated(userId: $userId, page: 1, perPage: 5);
+
+        $stats = [
+            'requests'     => $myRequests['total'],
+            'pending'      => $pendingId !== null
+                ? $requestModel->searchPaginated(userId: $userId, statusId: $pendingId, page: 1, perPage: 1)['total']
+                : 0,
+            'active_loans' => $activeId !== null
+                ? $loanModel->searchPaginated(userId: $userId, statusId: $activeId, page: 1, perPage: 1)['total']
+                : 0,
+            'late_loans'   => count($loanModel->getLateLoans($userId)),
         ];
-        render_page('dashboard/index.php', $data);
+
+        // Clés attendues par la vue dashboard/index.php
+        $requests = array_map(fn(array $r) => [
+            'id'                   => (int) $r['id'],
+            'requested_at'         => $this->formatDate($r['requested_at']),
+            'expected_return_date' => $this->formatDate($r['expected_return_date']),
+            'status'               => $r['status_name'],
+        ], $myRequests['items']);
+
+        render_page('dashboard/index.php', [
+            'title'       => 'Tableau de bord',
+            'pageHeading' => 'Tableau de bord',
+            'currentUser' => $user,
+            'stats'       => $stats,
+            'requests'    => $requests,
+        ]);
     }
 
+    /** Dashboard du responsable matériel / administrateur. */
     public function admin(): void
     {
-        $data = [
-            'title' => 'Administration',
+        $equipmentModel = new EquipmentModel($this->db);
+        $requestModel = new LoanRequestModel($this->db);
+        $itemModel = new LoanRequestItemModel($this->db);
+        $loanModel = new LoanModel($this->db);
+
+        $pendingId = $this->requestStatusId(StatusLabels::REQUEST_PENDING);
+        $activeId = $this->loanStatusId(StatusLabels::LOAN_ACTIVE);
+
+        $eq = $equipmentModel->getDashboardStats();
+
+        $stats = [
+            'equipment'    => (int) ($eq['total_equipments'] ?? 0) - (int) ($eq['archived_equipments'] ?? 0),
+            'available'    => (int) ($eq['total_available_units'] ?? 0),
+            'pending'      => $pendingId !== null
+                ? $requestModel->searchPaginated(statusId: $pendingId, page: 1, perPage: 1)['total']
+                : 0,
+            'active_loans' => $activeId !== null
+                ? $loanModel->searchPaginated(statusId: $activeId, page: 1, perPage: 1)['total']
+                : 0,
+        ];
+
+        // Demandes récentes à traiter (en attente si le statut existe, sinon les plus récentes)
+        $recent = $requestModel->searchPaginated(statusId: $pendingId, page: 1, perPage: 5);
+
+        $requests = [];
+        foreach ($recent['items'] as $r) {
+            $lines = array_map(
+                fn(array $i) => $i['quantity'] . ' × ' . $i['equipment_name'],
+                $itemModel->getByRequestId((int) $r['id'])
+            );
+            $requests[] = [
+                'id'        => (int) $r['id'],
+                'person'    => trim($r['first_name'] . ' ' . $r['last_name']),
+                'equipment' => implode(', ', $lines),
+                'date'      => $this->formatDate($r['requested_at']),
+                'status'    => $r['status_name'],
+            ];
+        }
+
+        render_page('dashboard/admin.php', [
+            'title'       => 'Administration',
             'pageHeading' => 'Vue générale',
             'currentUser' => current_user(),
-            'stats' => ['equipment' => 128, 'available' => 96, 'pending' => 12, 'active_loans' => 20],
-            'requests' => [
-                ['id' => 1042, 'person' => 'Rakoto Aina', 'equipment' => 'Ordinateur portable HP', 'date' => '06/12/2026', 'status' => 'EN_ATTENTE'],
-                ['id' => 1041, 'person' => 'Rasoanaivo Hery', 'equipment' => 'Vidéoprojecteur Epson', 'date' => '06/12/2026', 'status' => 'EN_ATTENTE'],
-                ['id' => 1039, 'person' => 'Andry Miora', 'equipment' => 'Appareil photo Canon', 'date' => '05/12/2026', 'status' => 'ACCEPTEE']
-            ]
-        ];
-        render_page('dashboard/admin.php', $data, 'layouts/admin.php');
+            'stats'       => $stats,
+            'requests'    => $requests,
+        ]);
+    }
+
+    private function requestStatusId(string $name): ?int
+    {
+        $row = (new RequestStatusModel($this->db))->getByName($name);
+        return $row ? (int) $row['id'] : null;
+    }
+
+    private function loanStatusId(string $label): ?int
+    {
+        $row = (new LoanStatusModel($this->db))->getByLabel($label);
+        return $row ? (int) $row['id'] : null;
+    }
+
+    private function formatDate(?string $date): string
+    {
+        if ($date === null || $date === '') {
+            return '—';
+        }
+        $ts = strtotime($date);
+        return $ts !== false ? date('d/m/Y', $ts) : $date;
     }
 }

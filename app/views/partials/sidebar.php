@@ -1,22 +1,28 @@
 <?php
-$isAdmin = ($menuType ?? 'user') === 'admin';
+$isAdmin = ($_SESSION['user'])['role_label'] === 'ADMINISTRATEUR';
+$isStaff = \app\services\Access::isStaff($_SESSION['user'] ?? null);
 $links = $isAdmin ? [
-    ['/admin/dashboard', '▦', 'Vue générale'],
-    ['/admin/equipments/create', '＋', 'Ajouter un équipement'],
-    ['/admin/units', '▤', 'Inventaire'],
-    ['/admin/requests', '⇄', 'Demandes à traiter'],
+    ['/dashboard', '▦', 'Vue générale'],
+    ['/equipments/create', '＋', 'Ajouter un équipement'],
+    ['/equipments', '▤', 'Inventaire'],
+    ['/management', '⚙', 'Gestion des données'],
+    ['/requests', '⇄', 'Demandes'],
+    ['/requests/manage', '⇄', 'Demandes à traiter'],
     ['/loans', '⌁', 'Emprunts'],
-    ['/admin/returns', '↩', 'Retours'],
-    ['/admin/users', '♙', 'Utilisateurs']
+    ['/returns', '↩', 'Retours'],
+    ['/users', '♙', 'Utilisateurs']
 ] : [
     ['/dashboard', '▦', 'Tableau de bord'],
     ['/equipments', '▤', 'Catalogue'],
     ['/requests', '⇄', 'Mes demandes'],
     ['/loans', '⌁', 'Mes emprunts']
 ];
+if ($isStaff && !$isAdmin) {
+    $links[] = ['/management', '⚙', 'Gestion des données'];
+}
 ?>
 <aside class="sidebar" id="sidebar">
-    <a class="brand" href="<?= $isAdmin ? '/admin/dashboard' : '/dashboard' ?>">
+    <a class="brand" href="<?= $isAdmin ? '/dashboard' : '/dashboard' ?>">
         <span class="brand-mark">U</span>
         <span><strong>UEMS</strong><small><?= $isAdmin ? 'ESPACE ADMINISTRATION' : 'PORTAIL UNIVERSITAIRE' ?></small></span>
     </a>
