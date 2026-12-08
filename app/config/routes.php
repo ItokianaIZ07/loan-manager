@@ -7,8 +7,6 @@ use app\controllers\LoanController;
 use App\Controllers\RequestController;
 use App\Controllers\ReturnController;
 use app\controllers\UserController;
-use app\controllers\RequestController;
-use app\controllers\ReturnController;
 use app\middlewares\SecurityHeadersMiddleware;
 use app\services\Access;
 use app\services\AuthGuard;
@@ -203,8 +201,6 @@ $router->group('', function (Router $router) use ($app) {
             $user = AuthGuard::requireAuth($db);
             (new RequestController($app, $db))->show((int) $id, $user);
         });
-    });
-
         $router->post('/@id:[0-9]+/cancel', function (string $id) use ($app, $db) {
             $user = AuthGuard::requireAuth($db);
             (new RequestController($app, $db))->cancel((int) $id, $user);
