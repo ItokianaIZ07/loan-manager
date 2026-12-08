@@ -11,7 +11,7 @@ INSERT INTO role (id, label) VALUES
  (1, 'ETUDIANT'),
  (2, 'ENSEIGNANT'),
  (3, 'RESPONSABLE_MATERIEL'),
- (4, 'ADMIN');
+ (4, 'ADMINISTRATEUR');
 
 INSERT INTO department (id, name, description) VALUES
  (1, 'Informatique',  'Département d''informatique et de réseaux'),
