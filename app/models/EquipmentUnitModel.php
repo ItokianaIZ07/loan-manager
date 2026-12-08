@@ -128,6 +128,7 @@ class EquipmentUnitModel
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
+            error_log('Unable to add equipment units: ' . $e->getMessage());
             return 0;
         }
     }

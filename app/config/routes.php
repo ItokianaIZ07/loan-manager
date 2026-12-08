@@ -63,19 +63,19 @@ $router->group('', function (Router $router) use ($app) {
     // Tableaux de bord
     // =========================================================================
     // Tout utilisateur connecté (un responsable est envoyé vers son espace admin)
-    $router->get('/dashboard', function () use ($app, $db) {
-        $user = AuthGuard::requireAuth($db);
-        if (Access::isStaff($user)) {
-            $app->redirect('/dashboard');
-            return;
-        }
-        (new DashboardController($app, $db))->index();
-    });
+    // $router->get('/dashboard', function () use ($app, $db) {
+    //     $user = AuthGuard::requireAuth($db);
+    //     if (Access::isStaff($user)) {
+    //         $app->redirect('/dashboard');
+    //         return;
+    //     }
+    //     (new DashboardController($app, $db))->index();
+    // });
 
     // Responsable matériel + admin
     $router->get('/dashboard', function () use ($app, $db) {
         AuthGuard::requireStaff($db);
-        (new DashboardController($app, $db))->admin();
+        (new DashboardController($app, $db))->index();
     });
 
     // =========================================================================
@@ -151,6 +151,11 @@ $router->group('', function (Router $router) use ($app) {
             (new EquipmentController($app, $db))->units((int) $id);
         });
 
+        $router->post('/@id:[0-9]+/units', function (string $id) use ($app, $db) {
+            AuthGuard::requireStaff($db);
+            (new EquipmentController($app, $db))->addUnits((int) $id);
+        });
+
         $router->get('/@id:[0-9]+/edit', function (string $id) use ($app, $db) {
             AuthGuard::requireStaff($db);
             (new EquipmentController($app, $db))->editForm((int) $id);
@@ -172,11 +177,11 @@ $router->group('', function (Router $router) use ($app) {
         });
     });
 
-    // Inventaire global de tous les exemplaires (menu admin)
-    $router->get('/units', function () use ($app, $db) {
-        AuthGuard::requireStaff($db);
-        (new EquipmentController($app, $db))->units();
-    });
+    // // Inventaire global de tous les exemplaires (menu admin)
+    // $router->get('/units', function () use ($app, $db) {
+    //     AuthGuard::requireStaff($db);
+    //     (new EquipmentController($app, $db))->units();
+    // });
 
     // =========================================================================
     // Demandes de prêt (tout utilisateur connecté) et traitement administrateur

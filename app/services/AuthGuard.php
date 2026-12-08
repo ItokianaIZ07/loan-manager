@@ -78,7 +78,7 @@ class AuthGuard
         return $user;
     }
 
-    /** Autorise RESPONSABLE_MATERIEL et ADMIN (voir Access::STAFF_ROLES). */
+    /** Autorise les rôles de gestion du matériel définis dans Access::STAFF_ROLES. */
     public static function requireStaff(PDO $db): array
     {
         $user = self::requireAuth($db);

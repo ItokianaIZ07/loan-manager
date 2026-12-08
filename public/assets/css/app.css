@@ -1229,6 +1229,35 @@ tbody tr:last-child td {
     margin: 0;
 }
 
+.stock-add-form {
+    align-items: flex-end;
+    flex-wrap: wrap;
+    flex: 1 1 100%;
+    gap: 10px;
+    max-width: 720px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.stock-add-form .field {
+    flex: 0 1 150px;
+    min-width: 110px;
+    margin: 0;
+}
+
+.stock-add-form .field input,
+.stock-add-form .field select,
+.stock-add-form .btn {
+    min-height: 38px;
+}
+
+.stock-add-form .field input,
+.stock-add-form .field select {
+    padding: 8px 10px;
+}
+
 .btn[disabled] {
     opacity: 0.55;
     cursor: not-allowed;
@@ -1237,5 +1266,23 @@ tbody tr:last-child td {
 @media (max-width: 760px) {
     .detail-meta-grid {
         grid-template-columns: 1fr;
+    }
+
+    .stock-add-form {
+        width: 100%;
+    }
+
+    .stock-add-form .field {
+        flex: 1 1 130px;
+    }
+
+    .stock-add-form .btn {
+        flex: 1 1 100%;
+    }
+}
+
+@media (max-width: 420px) {
+    .stock-add-form .field {
+        flex-basis: 100%;
     }
 }

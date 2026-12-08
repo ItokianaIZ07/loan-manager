@@ -4,6 +4,8 @@ namespace App\Controllers;
 
 use app\models\EquipmentModel;
 use app\models\CategoryModel;
+use app\models\EquipmentUnitModel;
+use app\services\Access;
 use Exception;
 use flight\Engine;
 use PDO;
@@ -93,8 +95,7 @@ class EquipmentController
         }
 
         $currentUser = $_SESSION['user'];
-        $role = strtolower(trim((string) ($currentUser['role_label'] ?? ($currentUser['role'] ?? ''))));
-        $includeArchived = ($role === 'ADMINISTRATEUR');
+        $includeArchived = Access::isStaff($currentUser);
 
         $equipmentModel = new EquipmentModel($this->db);
         $item = $equipmentModel->getById($id, $includeArchived);
@@ -114,6 +115,40 @@ class EquipmentController
             'currentUser' => $currentUser,
             'equipment' => $item,
         ]);
+    }
+
+    public function addUnits(int $id): void
+    {
+        if (!Access::isStaff($_SESSION['user'] ?? null)) {
+            $this->app->halt(403, 'Accès refusé');
+            return;
+        }
+
+        $equipment = (new EquipmentModel($this->db))->getById($id);
+        if (!$equipment) {
+            $this->app->halt(404, 'Équipement introuvable ou archivé');
+            return;
+        }
+
+        $rawQuantity = $_POST['quantity'] ?? null;
+        $quantity = \is_scalar($rawQuantity) ? filter_var($rawQuantity, FILTER_VALIDATE_INT) : false;
+        $condition = \is_string($_POST['condition'] ?? null) ? $_POST['condition'] : '';
+        if (!$quantity || $quantity < 1 || $quantity > 1000 ||
+            !\in_array($condition, ['NEUF', 'BON'], true)) {
+            $_SESSION['flash_error'] = 'Saisissez une quantité entre 1 et 1000 et un état valide.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+
+        $created = (new EquipmentUnitModel($this->db))->createMany($id, $quantity, $condition);
+        if ($created !== $quantity) {
+            $_SESSION['flash_error'] = 'Les exemplaires n’ont pas pu être ajoutés au stock.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+
+        $_SESSION['flash_success'] = $quantity . ' exemplaire(s) ajouté(s) au stock.';
+        $this->app->redirect('/equipments/' . $id);
     }
 
     private function resolveCategoryIcon(?string $categoryName): string
@@ -178,11 +213,11 @@ class EquipmentController
         render_page('equipment/edit.php', ['title' => 'Modifier un équipement', 'pageHeading' => 'Modifier', 'currentUser' => current_user(), 'equipment' => $item ?? ['id' => $id, 'name' => '', 'category_name' => '', 'description' => '']]);
     }
 
-    public function update(int $id): void
-    {
-        // TODO : mettre à jour l'équipement avec une requête préparée.
-        Flight::redirect('/equipments/' . $id);
-    }
+    // public function update(int $id): void
+    // {
+    //     // TODO : mettre à jour l'équipement avec une requête préparée.
+    //     Flight::redirect('/equipments/' . $id);
+    // }
 
     public function units(): void
     {

@@ -21,9 +21,8 @@ if ($purchaseDateRaw !== '') {
 }
 
 $sessionUser = $_SESSION['user'] ?? [];
-$currentRole = $currentUser['role_label'] ?? ($sessionUser['role_label'] ?? '');
-$isActiveUser = (int) ($currentUser['is_active'] ?? ($sessionUser['is_active'] ?? 1)) === 1;
-$isAdmin = $isActiveUser && strtolower(trim((string) $currentRole)) === 'admin';
+$user = $currentUser ?? $sessionUser;
+$isStaff = \app\services\Access::isStaff($user);
 
 if ($isArchived) {
     $statusClass = 'maintenance';
@@ -47,7 +46,7 @@ if ($isArchived) {
     <div class="page-heading-actions">
         <a class="btn btn-secondary" href="/equipments">← Retour au catalogue</a>
 
-        <?php if ($isAdmin): ?>
+        <?php if ($isStaff): ?>
             <a class="btn btn-secondary" href="/equipments/<?= $equipmentId ?>/edit">Modifier</a>
         <?php endif; ?>
     </div>
@@ -106,7 +105,23 @@ if ($isArchived) {
                 </button>
             <?php endif; ?>
 
-            <?php if ($isAdmin): ?>
+            <?php if ($isStaff): ?>
+                <?php if (!$isArchived): ?>
+                    <form method="post" action="/equipments/<?= $equipmentId ?>/units" class="inline-form stock-add-form">
+                        <label class="field">
+                            <span>Ajouter des exemplaires</span>
+                            <input type="number" name="quantity" min="1" max="1000" step="1" placeholder="+3" required>
+                        </label>
+                        <label class="field">
+                            <span>État</span>
+                            <select name="condition" required>
+                                <option value="NEUF">NEUF</option>
+                                <option value="BON">BON</option>
+                            </select>
+                        </label>
+                        <button class="btn btn-primary" type="submit">Ajouter au stock</button>
+                    </form>
+                <?php endif; ?>
                 <?php if (!$isArchived): ?>
                     <form method="post" action="/equipments/<?= $equipmentId ?>/archive" class="inline-form">
                         <button class="btn btn-secondary" type="submit">Archiver</button>

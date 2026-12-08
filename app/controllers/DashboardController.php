@@ -113,7 +113,7 @@ class DashboardController
             'currentUser' => current_user(),
             'stats'       => $stats,
             'requests'    => $requests,
-        ], 'layouts/admin.php');
+        ]);
     }
 
     private function requestStatusId(string $name): ?int
