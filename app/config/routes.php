@@ -63,20 +63,20 @@ $router->group('', function (Router $router) use ($app) {
     // Tableaux de bord
     // =========================================================================
     // Tout utilisateur connecté (un responsable est envoyé vers son espace admin)
-    // $router->get('/dashboard', function () use ($app, $db) {
-    //     $user = AuthGuard::requireAuth($db);
-    //     if (Access::isStaff($user)) {
-    //         $app->redirect('/dashboard');
-    //         return;
-    //     }
-    //     (new DashboardController($app, $db))->index();
-    // });
+    $router->get('/dashboard', function () use ($app, $db) {
+        $user = AuthGuard::requireAuth($db);
+        if (!$user) {
+            $app->redirect('/dashboard');
+            return;
+        }
+        (new DashboardController($app, $db))->admin();
+    });
 
     // Responsable matériel + admin
-    $router->get('/dashboard', function () use ($app, $db) {
-        AuthGuard::requireStaff($db);
-        (new DashboardController($app, $db))->index();
-    });
+    // $router->get('/dashboard', function () use ($app, $db) {
+    //     AuthGuard::requireAuth($db);
+    //     (new DashboardController($app, $db))->index();
+    // });
 
     // =========================================================================
     // Utilisateurs (ADMINISTRATEUR uniquement)
