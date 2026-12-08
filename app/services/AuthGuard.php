@@ -3,7 +3,6 @@
 namespace app\services;
 
 use app\models\UserModel;
-use Exception;
 use Flight;
 use PDO;
 
@@ -15,39 +14,42 @@ class AuthGuard
             session_start();
         }
     }
+    private static function normalize(array $user): array
+    {
+        $user['role'] = $user['role_label'] ?? ($user['role'] ?? '');
+        return $user;
+    }
 
     public static function currentUser(PDO $db, bool $refreshFromDb = true): ?array
     {
         self::startSession();
 
         $userConnected = $_SESSION['user'] ?? null;
-
-        if($userConnected == null){
+        if ($userConnected === null) {
             return null;
         }
 
-
         $userId = $userConnected['id'] ?? null;
-
-
         if (!is_int($userId) && !ctype_digit((string) $userId)) {
             return null;
         }
         $userId = (int) $userId;
 
         if ($refreshFromDb) {
-            $userModel = new UserModel($db);
-            $user = $userModel->getById($userId);
-            if (!$user) {
-                unset($_SESSION['user_id'], $_SESSION['user_role']);
+            $user = (new UserModel($db))->getById($userId);
+
+            // Compte supprimé ou désactivé depuis la connexion -> on coupe la session
+            if (!$user || (int) $user['is_active'] !== 1) {
+                unset($_SESSION['user']);
                 return null;
             }
-            $_SESSION['user'] = $user;
 
+            $user = self::normalize($user);
+            $_SESSION['user'] = $user;
             return $user;
         }
 
-        return $userConnected;
+        return self::normalize($userConnected);
     }
 
     public static function requireAuth(PDO $db): array
@@ -61,18 +63,36 @@ class AuthGuard
         return $user;
     }
 
+    /** Autorise uniquement les rôles listés (comparaison insensible à la casse). */
     public static function requireRole(PDO $db, string ...$allowedRoles): array
     {
         $user = self::requireAuth($db);
-        $role = $user['role'] ?? '';
+        $role = strtoupper((string) ($user['role_label'] ?? ''));
+        $allowed = array_map('strtoupper', $allowedRoles);
 
-        if (!in_array($role, $allowedRoles, true)) {
-            Flight::response()->status(403);
-            $_SESSION['flash_error'] = "Accès refusé : vous n'avez pas les droits nécessaires.";
-            Flight::redirect('/dashboard');
-            Flight::halt();
+        if (!in_array($role, $allowed, true)) {
+            self::deny();
         }
 
         return $user;
+    }
+
+    /** Autorise RESPONSABLE_MATERIEL et ADMIN (voir Access::STAFF_ROLES). */
+    public static function requireStaff(PDO $db): array
+    {
+        $user = self::requireAuth($db);
+
+        if (!Access::isStaff($user)) {
+            self::deny();
+        }
+
+        return $user;
+    }
+
+    private static function deny(): void
+    {
+        $_SESSION['flash_error'] = "Accès refusé : vous n'avez pas les droits nécessaires.";
+        Flight::redirect('/dashboard');
+        Flight::halt();
     }
 }
