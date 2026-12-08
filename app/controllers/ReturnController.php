@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use app\models\EquipmentUnitModel;
 use app\models\LoanItemModel;
 use app\models\LoanModel;
 use app\models\LoanStatusModel;
 use app\models\ReturnItemModel;
 use app\models\ReturnRecordModel;
+use app\services\StatusLabels;
 use flight\Engine;
 use PDO;
 
@@ -22,128 +24,184 @@ class ReturnController
         $this->db = $db;
     }
 
-    public function index(array $user): void
+    /** Historique des retours (GET /admin/returns). */
+    public function index(): void
     {
-        $model = new ReturnRecordModel($this->db);
-        $records = $model->searchPaginated(1, 100)['items'];
-        foreach ($records as &$record) {
-            $items = (new ReturnItemModel($this->db))->getByReturnId((int) $record['id']);
-            $record['loan'] = (int) $record['id_loan'];
-            $record['date'] = date('d/m/Y H:i', strtotime($record['returned_at']));
-            $record['received_by'] = $record['username'];
-            $record['items'] = implode(', ', array_map(
-                static fn(array $item): string => $item['equipment_name'],
-                $items
-            ));
-        }
-        unset($record);
+        $page = (isset($_GET['page']) && ctype_digit((string) $_GET['page'])) ? max(1, (int) $_GET['page']) : 1;
 
-        render_page('returns/index.php', [
-            'title' => 'Historique des retours',
-            'pageHeading' => 'Retours',
-            'currentUser' => $user,
-            'returns' => $records,
-        ], 'layouts/admin.php');
-    }
+        $recordModel = new ReturnRecordModel($this->db);
+        $itemModel = new ReturnItemModel($this->db);
 
-    public function create(array $user): void
-    {
-        $loanModel = new LoanModel($this->db);
-        $loans = $loanModel->getOutstandingLoans();
-        $loanItemModel = new LoanItemModel($this->db);
-        foreach ($loans as &$loan) {
-            $loan['items'] = $loanItemModel->getPendingReturnByLoanId((int) $loan['id']);
-            $loan['borrower'] = $loan['first_name'] . ' ' . $loan['last_name'];
-        }
-        unset($loan);
+        $pagination = $recordModel->searchPaginated($page, 15);
 
-        $selectedLoanId = filter_var($_GET['loan'] ?? null, FILTER_VALIDATE_INT);
-        if ($selectedLoanId) {
-            $loans = array_values(array_filter(
-                $loans,
-                static fn(array $loan): bool => (int) $loan['id'] === (int) $selectedLoanId
-            ));
-        }
-        render_page('returns/create.php', [
-            'title' => 'Enregistrer un retour',
-            'pageHeading' => 'Enregistrer un retour',
-            'currentUser' => $user,
-            'loans' => $loans,
-            'selectedLoanId' => $selectedLoanId ? (int) $selectedLoanId : null,
-        ], 'layouts/admin.php');
-    }
-
-    public function store(array $user): void
-    {
-        if (($user['role_label'] ?? '') !== 'ADMINISTRATEUR') {
-            $this->app->halt(403, 'Accès refusé');
-            return;
-        }
-
-        $rawLoanId = $_POST['id_loan'] ?? null;
-        $loanId = \is_scalar($rawLoanId) ? filter_var($rawLoanId, FILTER_VALIDATE_INT) : false;
-        $rawItems = $_POST['items'] ?? [];
-        if (!$loanId || !\is_array($rawItems) || \count($rawItems) === 0) {
-            $this->fail('/admin/returns/create', 'Sélectionnez un prêt et au moins un exemplaire à enregistrer.');
-            return;
-        }
-
-        $conditions = $_POST['condition'] ?? [];
-        $notes = $_POST['notes'] ?? [];
-        if (!\is_array($conditions) || !\is_array($notes)) {
-            $this->fail('/admin/returns/create', 'Les informations de retour sont invalides.');
-            return;
-        }
-        $items = [];
-        foreach ($rawItems as $rawItemId) {
-            $itemId = \is_scalar($rawItemId) ? filter_var($rawItemId, FILTER_VALIDATE_INT) : false;
-            if (!$itemId || !isset($conditions[$itemId]) || !\is_string($conditions[$itemId])) {
-                $this->fail('/admin/returns/create', 'Chaque exemplaire sélectionné doit avoir un état de retour valide.');
-                return;
-            }
-            if (isset($notes[$itemId]) &&
-                (!\is_string($notes[$itemId]) || \strlen($notes[$itemId]) > 1000)) {
-                $this->fail('/admin/returns/create', 'Les observations de retour sont invalides.');
-                return;
-            }
-            $items[] = [
-                'id_loan_item' => (int) $itemId,
-                'condition_on_return' => $conditions[$itemId],
-                'notes' => $notes[$itemId] ?? null,
+        // Clés attendues par la vue returns/index.php
+        // Note : return_record n'a pas de colonne "reçu par" -> on affiche un tiret.
+        $returns = [];
+        foreach ($pagination['items'] as $r) {
+            $names = array_map(
+                fn(array $i) => $i['equipment_name'] . ' (#' . $i['id_equipment_unit'] . ')',
+                $itemModel->getByReturnId((int) $r['id'])
+            );
+            $returns[] = [
+                'id'          => (int) $r['id'],
+                'loan'        => (int) $r['id_loan'],
+                'date'        => date('d/m/Y H:i', strtotime((string) $r['returned_at']) ?: time()),
+                'received_by' => '—',
+                'items'       => implode(', ', $names),
             ];
         }
-        $generalNotes = $_POST['general_notes'] ?? '';
-        if (!\is_string($generalNotes) || \strlen($generalNotes) > 2000) {
-            $this->fail('/admin/returns/create', 'Les observations générales sont invalides.');
+
+        render_page('returns/index.php', [
+            'title'       => 'Historique des retours',
+            'pageHeading' => 'Retours',
+            'currentUser' => current_user(),
+            'returns'     => $returns,
+            'page'        => $pagination['page'],
+            'totalPages'  => $pagination['total_pages'],
+            'total'       => $pagination['total'],
+        ], 'layouts/admin.php');
+    }
+
+    /** Formulaire de retour (GET /admin/returns/create?loan=ID). */
+    public function create(): void
+    {
+        $loanModel = new LoanModel($this->db);
+        $loanItemModel = new LoanItemModel($this->db);
+
+        // Prêts ayant encore au moins une unité à rendre
+        $loans = $this->loansToReturn($loanModel);
+
+        $selectedLoanId = (isset($_GET['loan']) && ctype_digit((string) $_GET['loan'])) ? (int) $_GET['loan'] : 0;
+        if ($selectedLoanId === 0 && $loans) {
+            $selectedLoanId = (int) $loans[0]['id'];
+        }
+
+        $loanItems = [];
+        if ($selectedLoanId > 0) {
+            foreach ($loanItemModel->getPendingReturnByLoanId($selectedLoanId) as $li) {
+                // Pas de code d'inventaire en base : on utilise l'identifiant de l'unité.
+                $loanItems[] = [
+                    'id'   => (int) $li['id'],
+                    'code' => 'U-' . str_pad((string) $li['id_equipment_unit'], 3, '0', STR_PAD_LEFT),
+                    'name' => $li['equipment_name'],
+                ];
+            }
+        }
+
+        render_page('returns/create.php', [
+            'title'          => 'Enregistrer un retour',
+            'pageHeading'    => 'Enregistrer un retour',
+            'currentUser'    => current_user(),
+            'loans'          => $loans,
+            'selectedLoanId' => $selectedLoanId,
+            'loanItems'      => $loanItems,
+            'conditions'     => EquipmentUnitModel::CONDITIONS,
+        ], 'layouts/admin.php');
+    }
+
+    /** Enregistrement du retour (POST /admin/returns). */
+    public function store(): void
+    {
+        $loanId = (isset($_POST['id_loan']) && ctype_digit((string) $_POST['id_loan'])) ? (int) $_POST['id_loan'] : 0;
+        $selected = isset($_POST['items']) && is_array($_POST['items']) ? array_map('intval', $_POST['items']) : [];
+        $conditions = isset($_POST['condition']) && is_array($_POST['condition']) ? $_POST['condition'] : [];
+        $notes = isset($_POST['notes']) && is_array($_POST['notes']) ? $_POST['notes'] : [];
+        $generalNotes = trim((string) ($_POST['general_notes'] ?? ''));
+
+        $back = '/admin/returns/create' . ($loanId > 0 ? '?loan=' . $loanId : '');
+
+        if ($loanId === 0 || empty($selected)) {
+            $this->flashError('Sélectionnez un emprunt et au moins un exemplaire retourné.');
+            $this->app->redirect($back);
             return;
         }
 
-        $returnedStatus = (new LoanStatusModel($this->db))->getByLabel('TERMINE');
-        if (!$returnedStatus) {
-            error_log('Missing TERMINE loan status; initialize database/db.sql.');
-            $this->fail('/admin/returns/create', 'Le service de retours est indisponible.');
+        $loanModel = new LoanModel($this->db);
+        if ($loanModel->getById($loanId) === null) {
+            $this->flashError('Emprunt introuvable.');
+            $this->app->redirect('/admin/returns/create');
             return;
         }
+
+        // Seules les lignes encore à rendre sont acceptées
+        $pendingIds = array_map(
+            fn(array $li) => (int) $li['id'],
+            (new LoanItemModel($this->db))->getPendingReturnByLoanId($loanId)
+        );
+
+        $items = [];
+        foreach (array_unique($selected) as $loanItemId) {
+            $condition = strtoupper(trim((string) ($conditions[$loanItemId] ?? '')));
+
+            if (!in_array($loanItemId, $pendingIds, true)) {
+                $this->flashError('Un des exemplaires sélectionnés a déjà été rendu ou n\'appartient pas à cet emprunt.');
+                $this->app->redirect($back);
+                return;
+            }
+            if (!in_array($condition, EquipmentUnitModel::CONDITIONS, true)) {
+                $this->flashError('État invalide pour un des exemplaires.');
+                $this->app->redirect($back);
+                return;
+            }
+
+            $items[] = [
+                'id_loan_item'        => $loanItemId,
+                'condition_on_return' => $condition,
+                'notes'               => (string) ($notes[$loanItemId] ?? ''),
+            ];
+        }
+
+        // Statut "terminé" appliqué automatiquement quand tout est rendu
+        $doneStatus = (new LoanStatusModel($this->db))->getByLabel(StatusLabels::LOAN_DONE);
+        $doneStatusId = $doneStatus ? (int) $doneStatus['id'] : null;
 
         $returnId = (new ReturnRecordModel($this->db))->createReturn(
-            (int) $loanId,
-            $items,
-            $generalNotes,
-            null,
-            (int) $returnedStatus['id']
+            loanId: $loanId,
+            items: $items,
+            generalNotes: $generalNotes !== '' ? $generalNotes : null,
+            returnedAt: null,
+            returnedLoanStatusId: $doneStatusId
         );
+
         if ($returnId === false) {
-            $this->fail('/admin/returns/create?loan=' . (int) $loanId, 'Le retour n’a pas pu être enregistré. Vérifiez que les exemplaires sont encore en attente.');
+            $this->flashError('Impossible d\'enregistrer le retour. Aucune modification n\'a été appliquée.');
+            $this->app->redirect($back);
             return;
         }
 
-        $_SESSION['flash_success'] = 'Le retour a été enregistré.';
+        $this->flashSuccess('Retour #' . $returnId . ' enregistré.');
         $this->app->redirect('/admin/returns');
     }
 
-    private function fail(string $url, string $message): void
+    /** Prêts avec au moins une unité non rendue, pour la liste déroulante. */
+    private function loansToReturn(LoanModel $loanModel): array
+    {
+        $result = $loanModel->searchPaginated(page: 1, perPage: 100);
+        $loanItemModel = new LoanItemModel($this->db);
+
+        $loans = [];
+        foreach ($result['items'] as $l) {
+            if ((int) $l['item_count'] === 0) {
+                continue;
+            }
+            if (count($loanItemModel->getPendingReturnByLoanId((int) $l['id'])) === 0) {
+                continue;
+            }
+            $loans[] = [
+                'id'    => (int) $l['id'],
+                'label' => 'Emprunt #' . $l['id'] . ' — ' . trim($l['first_name'] . ' ' . $l['last_name']),
+            ];
+        }
+        return $loans;
+    }
+
+    private function flashSuccess(string $message): void
+    {
+        $_SESSION['flash_success'] = $message;
+    }
+
+    private function flashError(string $message): void
     {
         $_SESSION['flash_error'] = $message;
-        $this->app->redirect($url);
     }
 }
