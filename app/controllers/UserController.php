@@ -21,7 +21,7 @@ class UserController
     public function store(): void
     {
         // TODO : valider et créer le compte avec password_hash().
-        Flight::redirect('/admin/users');
+        Flight::redirect('/users');
     }
 
     public function show(int $id): void

@@ -5,7 +5,7 @@
         <p class="subtitle">Consultez l'état des demandes de prêt.</p>
     </div>
     <div class="page-heading-actions">
-        <?php if ($isAdmin): ?><a class="btn btn-secondary" href="/admin/requests">Demandes à traiter</a><?php endif; ?>
+        <?php if ($isAdmin): ?><a class="btn btn-secondary" href="/requests">Demandes à traiter</a><?php endif; ?>
         <a class="btn btn-primary" href="/requests/create">＋ Nouvelle demande</a>
     </div>
 </section>

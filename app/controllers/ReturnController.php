@@ -24,7 +24,7 @@ class ReturnController
         $this->db = $db;
     }
 
-    /** Historique des retours (GET /admin/returns). */
+    /** Historique des retours (GET /returns). */
     public function index(): void
     {
         $page = (isset($_GET['page']) && ctype_digit((string) $_GET['page'])) ? max(1, (int) $_GET['page']) : 1;
@@ -62,7 +62,7 @@ class ReturnController
         ], 'layouts/admin.php');
     }
 
-    /** Formulaire de retour (GET /admin/returns/create?loan=ID). */
+    /** Formulaire de retour (GET /returns/create?loan=ID). */
     public function create(): void
     {
         $loanModel = new LoanModel($this->db);
@@ -99,7 +99,7 @@ class ReturnController
         ], 'layouts/admin.php');
     }
 
-    /** Enregistrement du retour (POST /admin/returns). */
+    /** Enregistrement du retour (POST /returns). */
     public function store(): void
     {
         $loanId = (isset($_POST['id_loan']) && ctype_digit((string) $_POST['id_loan'])) ? (int) $_POST['id_loan'] : 0;
@@ -108,7 +108,7 @@ class ReturnController
         $notes = isset($_POST['notes']) && is_array($_POST['notes']) ? $_POST['notes'] : [];
         $generalNotes = trim((string) ($_POST['general_notes'] ?? ''));
 
-        $back = '/admin/returns/create' . ($loanId > 0 ? '?loan=' . $loanId : '');
+        $back = '/returns/create' . ($loanId > 0 ? '?loan=' . $loanId : '');
 
         if ($loanId === 0 || empty($selected)) {
             $this->flashError('Sélectionnez un emprunt et au moins un exemplaire retourné.');
@@ -119,7 +119,7 @@ class ReturnController
         $loanModel = new LoanModel($this->db);
         if ($loanModel->getById($loanId) === null) {
             $this->flashError('Emprunt introuvable.');
-            $this->app->redirect('/admin/returns/create');
+            $this->app->redirect('/returns/create');
             return;
         }
 
@@ -170,7 +170,7 @@ class ReturnController
         }
 
         $this->flashSuccess('Retour #' . $returnId . ' enregistré.');
-        $this->app->redirect('/admin/returns');
+        $this->app->redirect('/returns');
     }
 
     /** Prêts avec au moins une unité non rendue, pour la liste déroulante. */
