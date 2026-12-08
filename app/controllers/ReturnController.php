@@ -59,7 +59,7 @@ class ReturnController
             'page'        => $pagination['page'],
             'totalPages'  => $pagination['total_pages'],
             'total'       => $pagination['total'],
-        ], 'layouts/admin.php');
+        ]);
     }
 
     /** Formulaire de retour (GET /returns/create?loan=ID). */
