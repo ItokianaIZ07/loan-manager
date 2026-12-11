@@ -81,6 +81,7 @@ class DashboardController
         $stats = [
             'equipment'    => (int) ($eq['total_equipments'] ?? 0) - (int) ($eq['archived_equipments'] ?? 0),
             'available'    => (int) ($eq['total_available_units'] ?? 0),
+            'today_requests' => $requestModel->countRequestedOnDate(date('Y-m-d')),
             'pending'      => $pendingId !== null
                 ? $requestModel->searchPaginated(statusId: $pendingId, page: 1, perPage: 1)['total']
                 : 0,
