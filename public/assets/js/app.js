@@ -122,10 +122,33 @@
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (e.defaultPrevented || form.hasAttribute("data-live-filter") || form.hasAttribute("data-no-loading")) return;
+    if (form.hasAttribute("data-disable-on-submit")) {
+      if (form.__submitting) { e.preventDefault(); return; }
+      form.__submitting = true;
+      var submitButton = e.submitter || form.querySelector("button[type=submit], button:not([type])");
+      if (submitButton) {
+        submitButton.__originalHtml = submitButton.innerHTML;
+        submitButton.__originalDisabled = submitButton.disabled;
+        submitButton.textContent = submitButton.getAttribute("data-loading-label") || "Envoi en cours…";
+        submitButton.disabled = true;
+      }
+    }
     var btn = e.submitter || form.querySelector("button[type=submit], button:not([type])");
     if (btn && btn.classList) setTimeout(function () { btn.classList.add("is-loading"); }, 0);
   });
-  window.addEventListener("pageshow", function () { $$(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); }); });
+  window.addEventListener("pageshow", function () {
+    $$(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); });
+    $$("form[data-disable-on-submit]").forEach(function (form) {
+      form.__submitting = false;
+      var btn = form.querySelector("button[type=submit], button:not([type])");
+      if (btn && btn.__originalHtml !== undefined) {
+        btn.innerHTML = btn.__originalHtml;
+        btn.disabled = btn.__originalDisabled;
+        delete btn.__originalHtml;
+        delete btn.__originalDisabled;
+      }
+    });
+  });
 
   /* ---------- Envoi automatique d'un select ---------- */
   document.addEventListener("change", function (e) {
