@@ -32,3 +32,17 @@ php -S localhost:8000 -t public
 ```
 
 Ouvrez ensuite [http://localhost:8000](http://localhost:8000).
+
+## Comptes de démonstration
+
+Ces comptes sont destinés au développement et aux démonstrations locales. Le mot de passe est `password123` pour chacun d'eux.
+
+| Rôle | Adresse e-mail |
+|---|---|
+| Administrateur | `admin@universite.mg` |
+| Responsable matériel | `hery@universite.mg` |
+| Enseignant | `miora@universite.mg` |
+| Étudiant | `aina@universite.mg` |
+| Étudiant | `faly@universite.mg` |
+
+Ne réutilisez pas ces identifiants en production.
