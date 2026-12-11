@@ -1,27 +1,34 @@
-<section class="page-heading">
+<?php
+require_once __DIR__ . '/../partials/helpers.php';
+
+$records = $records ?? [];
+?>
+<header class="page-header">
     <div>
-        <p class="eyebrow">GESTION DES DONNÉES</p>
-        <h1><?= e($entityLabel) ?></h1>
+        <p class="eyebrow">Gestion des données</p>
+        <h1><?= e((string) $entityLabel) ?></h1>
     </div>
-    <a class="btn btn-secondary" href="/management">← Toutes les tables</a>
-</section>
-<section class="panel">
-    <div class="table-scroll">
-        <table>
-            <thead><tr><th>ID</th><th>ENREGISTREMENT</th><th>DÉTAILS</th><th></th></tr></thead>
-            <tbody>
+    <div class="page-actions"><a class="btn btn-secondary" href="/management"><?= ui_icon('arrow-left') ?> Toutes les tables</a></div>
+</header>
+
+<section class="card">
+    <?php if (empty($records)): ?>
+        <div class="empty-state"><div class="empty-icon"><?= ui_icon('layers') ?></div><h3>Aucun enregistrement</h3></div>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>ID</th><th>Enregistrement</th><th>Détails</th><th></th></tr></thead>
+                <tbody>
                 <?php foreach ($records as $record): ?>
                     <tr>
-                        <td>#<?= (int) $record['id'] ?></td>
-                        <td><?= e($record['label']) ?></td>
-                        <td><?= e($record['details']) ?></td>
-                        <td><a class="row-link" href="/management/<?= e($entity) ?>/<?= (int) $record['id'] ?>/edit">Modifier →</a></td>
+                        <td><strong>#<?= (int) $record['id'] ?></strong></td>
+                        <td><?= e((string) $record['label']) ?></td>
+                        <td class="table-clip"><?= e((string) $record['details']) ?></td>
+                        <td class="actions"><a class="row-link" href="/management/<?= e((string) $entity) ?>/<?= (int) $record['id'] ?>/edit">Modifier <?= ui_icon('arrow-right', 'icon-sm') ?></a></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if (!$records): ?>
-                    <tr><td colspan="4">Aucun enregistrement.</td></tr>
-                <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
 </section>

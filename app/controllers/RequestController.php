@@ -204,7 +204,7 @@ class RequestController
         $requestModel = new LoanRequestModel($this->db);
         $request = $requestModel->getById($id);
         if (!$request || $request['status_name'] !== 'EN_ATTENTE') {
-            $this->fail('/admin/requests', 'Cette demande n’est plus en attente ou n’existe pas.');
+            $this->fail('requests', 'Cette demande n’est plus en attente ou n’existe pas.');
             return;
         }
 

@@ -33,6 +33,7 @@ class LoanController
                 static fn(array $item): string => $item['equipment_name'] . ' (#' . (int) $item['id_equipment_unit'] . ')',
                 $items
             ));
+            $loan['borrower'] = $loan['username'] ?? '';
             $loan['borrowed'] = date('d/m/Y', strtotime($loan['borrowed_at']));
             $loan['due'] = date('d/m/Y', strtotime($loan['due_at']));
             $loan['status'] = $loan['status_label'];

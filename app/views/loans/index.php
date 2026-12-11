@@ -1,52 +1,68 @@
-<?php $isStaff = $isStaff ?? false; ?>
-<section class="page-heading">
+<?php
+require_once __DIR__ . '/../partials/helpers.php';
+
+$currentUser = ui_user($currentUser ?? null);
+// $isStaff est envoyé par LoanController::index() ; repli sur le rôle de la session.
+$isStaff = $isStaff ?? ui_is_staff($currentUser);
+$isAdmin = ui_is_admin($currentUser);
+$loans = $loans ?? [];
+$page = (int) ($page ?? 1);
+$totalPages = (int) ($totalPages ?? 1);
+$total = (int) ($total ?? count($loans));
+?>
+<header class="page-header">
     <div>
-        <p class="eyebrow">SUIVI DU MATÉRIEL</p>
+        <p class="eyebrow">Suivi du matériel</p>
         <h1><?= $isStaff ? 'Emprunts' : 'Mes emprunts' ?></h1>
         <p class="subtitle">
             <?= $isStaff ? 'Suivez tous les prêts en cours et terminés.' : 'Consultez les équipements qui vous ont été remis et leurs échéances.' ?>
         </p>
     </div>
-</section>
-<section class="panel">
-    <div class="table-scroll">
-        <table>
-            <thead>
-                <tr>
-                    <th>RÉFÉRENCE</th><?php if ($isStaff): ?>
-                        <th>EMPRUNTEUR</th><?php endif; ?>
-                    <th>ÉQUIPEMENT(S)</th>
-                    <th>DATE DE REMISE</th>
-                    <th>RETOUR PRÉVU</th>
-                    <th>STATUT</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($loans as $loan): ?>
-                    <tr>
-                        <td>#<?= (int) $loan['id'] ?></td><?php if ($isStaff): ?>
-                            <td><?= e($loan['borrower']) ?></td><?php endif; ?>
-                        <td><?= e($loan['items']) ?></td>
-                        <td><?= e($loan['borrowed']) ?></td>
-                        <td><?= e($loan['due']) ?></td>
-                        <td><span class="status <?= e(strtolower($loan['status'])) ?>"><?= e($loan['status']) ?></span></td>
-                        <td><a class="row-link" href="/loans/<?= (int) $loan['id'] ?>">Détails →</a></td>
-                    </tr><?php endforeach; ?>
-                <?php if (empty($loans)): ?>
-                    <tr>
-                        <td colspan="<?= $isStaff ? 7 : 6 ?>">Aucun emprunt.</td>
-                    </tr><?php endif; ?>
-            </tbody>
-        </table>
-    </div>
-    <?php if (($totalPages ?? 1) > 1): ?>
-        <div class="form-actions">
-            <?php if ($page > 1): ?><a class="btn btn-secondary" href="/loans?page=<?= (int) $page - 1 ?>">←
-                    Précédent</a><?php endif; ?>
-            <span>Page <?= (int) $page ?> / <?= (int) $totalPages ?></span>
-            <?php if ($page < $totalPages): ?><a class="btn btn-secondary" href="/loans?page=<?= (int) $page + 1 ?>">Suivant
-                    →</a><?php endif; ?>
+    <?php if ($isAdmin): ?>
+        <div class="page-actions"><a class="btn btn-primary" href="/returns/create"><?= ui_icon('return') ?> Enregistrer un
+                retour</a></div>
+    <?php endif; ?>
+</header>
+
+<section class="card">
+    <?php if (empty($loans)): ?>
+        <div class="empty-state">
+            <div class="empty-icon"><?= ui_icon('repeat') ?></div>
+            <h3>Aucun emprunt</h3>
+            <p>Aucun matériel n'a encore été remis.</p>
+            <?php if (!$isStaff): ?><a class="btn btn-primary" href="/requests/create">Faire une demande</a><?php endif; ?>
         </div>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Référence</th><?php if ($isStaff): ?>
+                            <th>Emprunteur</th><?php endif; ?>
+                        <th>Équipement(s)</th>
+                        <th>Date de remise</th>
+                        <th>Retour prévu</th>
+                        <th>Statut</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($loans as $l): ?>
+                        <tr>
+                            <td><strong>#<?= (int) $l['id'] ?></strong></td>
+                            <?php if ($isStaff): ?>
+                                <td><?= e((string) $l['borrower']) ?></td><?php endif; ?>
+                            <td class="table-clip"><?= e((string) $l['items']) ?></td>
+                            <td><?= e((string) $l['borrowed']) ?></td>
+                            <td><?= e((string) $l['due']) ?></td>
+                            <td><?= ui_badge($l['status']) ?></td>
+                            <td class="actions"><a class="row-link" href="/loans/<?= (int) $l['id'] ?>">Détails
+                                    <?= ui_icon('arrow-right', 'icon-sm') ?></a></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?= ui_pagination($page, $totalPages, $total, '/loans', [], 'emprunt(s)') ?>
     <?php endif; ?>
 </section>

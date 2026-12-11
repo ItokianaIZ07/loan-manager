@@ -1,6 +1,11 @@
 <?php
-$cspNonce = $cspNonce ?? (\Flight::app()->get('csp_nonce') ?? '');
+require_once __DIR__ . '/../partials/helpers.php';
 
+$currentUser = ui_user($currentUser ?? null);
+$isAdmin = ui_is_admin($currentUser);   // seul l'administrateur peut créer (GET /equipments/create)
+$isStaff = ui_is_staff($currentUser);
+
+// Variables envoyées par EquipmentController::index() (cf. version de référence)
 $search = trim((string) ($search ?? ''));
 $selectedCategory = isset($selectedCategory) ? (int) $selectedCategory : null;
 $onlyAvailable = $onlyAvailable ?? null;
@@ -9,80 +14,53 @@ $sortDir = (string) ($sortDir ?? 'DESC');
 $page = (int) ($page ?? 1);
 $totalPages = (int) ($totalPages ?? 1);
 $total = (int) ($total ?? 0);
+$equipments = $equipments ?? [];
 
-$sessionUser = $_SESSION['user'] ?? [];
-$currentRole = $currentUser['role_label'] ?? ($sessionUser['role_label'] ?? '');
-
-$canCreateEquipment = $currentRole === 'ADMINISTRATEUR';
-
-$hasActiveFilter = ($search !== '' || $selectedCategory !== null || $onlyAvailable !== null);
-
-// Helper local pour construire les liens de pagination en gardant les filtres
-$buildPageUrl = function (int $targetPage) use ($search, $selectedCategory, $onlyAvailable, $sortBy, $sortDir): string {
-    $query = ['page' => $targetPage];
-    if ($search !== '') {
-        $query['search'] = $search;
-    }
-    if ($selectedCategory !== null) {
-        $query['category'] = $selectedCategory;
-    }
-    if ($onlyAvailable !== null) {
-        $query['available'] = $onlyAvailable ? '1' : '0';
-    }
-    if ($sortBy !== 'id') {
-        $query['sort'] = $sortBy;
-    }
-    if (strtoupper($sortDir) !== 'DESC') {
-        $query['dir'] = $sortDir;
-    }
-    return '/equipments?' . http_build_query($query);
-};
+$hasFilter = $search !== '' || $selectedCategory !== null || $onlyAvailable !== null;
+$query = [
+    'search'    => $search,
+    'category'  => $selectedCategory,
+    'available' => $onlyAvailable === null ? null : ($onlyAvailable ? '1' : '0'),
+    'sort'      => $sortBy !== 'id' ? $sortBy : null,
+    'dir'       => strtoupper($sortDir) !== 'DESC' ? $sortDir : null,
+];
 ?>
-
-<section class="page-heading">
+<header class="page-header">
     <div>
-        <p class="eyebrow">PARC UNIVERSITAIRE</p>
+        <p class="eyebrow">Parc universitaire</p>
         <h1>Catalogue des équipements</h1>
-        <p class="subtitle">Consultez les matériels et leur disponibilité avant de faire une demande.</p>
+        <p class="subtitle">Consultez le matériel et sa disponibilité avant de faire une demande.</p>
     </div>
-
-    <?php if ($canCreateEquipment): ?>
-        <div class="page-heading-actions">
-            <a class="btn btn-primary" href="/equipments/create">
-                <span aria-hidden="true">+</span>
-                <span>Nouvel équipement</span>
-            </a>
+    <?php if ($isAdmin): ?>
+        <div class="page-actions">
+            <a class="btn btn-primary" href="/equipments/create"><?= ui_icon('plus') ?> Nouvel équipement</a>
         </div>
     <?php endif; ?>
-</section>
+</header>
 
-<form class="catalog-toolbar" method="get" action="/equipments">
+<form class="catalog-toolbar" method="get" action="/equipments" data-live-filter="#catalog-results" role="search">
     <input type="hidden" name="page" value="1">
-
     <label class="search-box">
-        <span aria-hidden="true">⌕</span>
-        <input type="search" name="search" placeholder="Rechercher un équipement..." value="<?= e($search) ?>">
+        <?= ui_icon('search') ?>
+        <input type="search" name="search" placeholder="Rechercher un équipement…" value="<?= e($search) ?>" aria-label="Rechercher">
     </label>
 
     <?php if (!empty($categories)): ?>
-        <select class="catalog-select" name="category" aria-label="Filtrer par catégorie">
+        <select class="select" name="category" aria-label="Catégorie">
             <option value="">Toutes les catégories</option>
-            <?php foreach ($categories as $category): ?>
-                <?php $catId = (int) $category['id']; ?>
-                <option value="<?= $catId ?>" <?= $selectedCategory === $catId ? 'selected' : '' ?>>
-                    <?= e($category['name']) ?>
-                </option>
+            <?php foreach ($categories as $c): ?>
+                <option value="<?= (int) $c['id'] ?>" <?= $selectedCategory === (int) $c['id'] ? 'selected' : '' ?>><?= e((string) $c['name']) ?></option>
             <?php endforeach; ?>
         </select>
     <?php endif; ?>
 
-    <select class="catalog-select" name="available" aria-label="Filtrer par disponibilité">
+    <select class="select" name="available" aria-label="Disponibilité">
         <option value="" <?= $onlyAvailable === null ? 'selected' : '' ?>>Tous les états</option>
         <option value="1" <?= $onlyAvailable === true ? 'selected' : '' ?>>Disponibles uniquement</option>
         <option value="0" <?= $onlyAvailable === false ? 'selected' : '' ?>>Indisponibles</option>
     </select>
 
-    <select class="catalog-select" name="sort" aria-label="Trier par">
+    <select class="select" name="sort" aria-label="Trier par">
         <option value="id" <?= $sortBy === 'id' ? 'selected' : '' ?>>Plus récents</option>
         <option value="name" <?= $sortBy === 'name' ? 'selected' : '' ?>>Nom (A–Z)</option>
         <option value="available_quantity" <?= $sortBy === 'available_quantity' ? 'selected' : '' ?>>Disponibilité</option>
@@ -90,247 +68,63 @@ $buildPageUrl = function (int $targetPage) use ($search, $selectedCategory, $onl
         <option value="purchase_date" <?= $sortBy === 'purchase_date' ? 'selected' : '' ?>>Date d'achat</option>
     </select>
 
-    <button class="btn btn-secondary" type="submit">Rechercher</button>
-
-    <?php if ($hasActiveFilter): ?>
-        <a class="catalog-reset" href="/equipments">Réinitialiser</a>
-    <?php endif; ?>
+    <noscript><button class="btn btn-secondary" type="submit">Rechercher</button></noscript>
+    <?php if ($hasFilter): ?><a class="catalog-reset" href="/equipments" data-reset>Réinitialiser</a><?php endif; ?>
 </form>
+
 <div id="catalog-results">
-    <?php if (empty($equipments)) { ?>
-        <div class="panel catalog-empty">
-            <p><strong>Aucun équipement trouvé</strong></p>
-            <p>Essayez un autre mot-clé ou réinitialisez les filtres actifs.</p>
-            <?php if ($canCreateEquipment): ?>
-                <div style="margin-top: 12px;">
-                    <a class="btn btn-primary" href="/equipments/create">+ Nouvel équipement</a>
-                </div>
-            <?php endif; ?>
+    <?php if (empty($equipments)): ?>
+        <div class="card">
+            <div class="empty-state">
+                <div class="empty-icon"><?= ui_icon('search') ?></div>
+                <h3>Aucun équipement trouvé</h3>
+                <p>Essayez un autre mot-clé ou réinitialisez les filtres actifs.</p>
+                <?php if ($hasFilter): ?><a class="btn btn-secondary" href="/equipments">Réinitialiser les filtres</a><?php endif; ?>
+                <?php if ($isAdmin && !$hasFilter): ?><a class="btn btn-primary" href="/equipments/create"><?= ui_icon('plus') ?> Nouvel équipement</a><?php endif; ?>
+            </div>
         </div>
-    <?php } else { ?>
-        <section class="equipment-grid">
-            <?php foreach ($equipments as $equipment) { ?>
+    <?php else: ?>
+        <section class="equipment-grid" aria-label="Résultats">
+            <?php foreach ($equipments as $eq): ?>
                 <?php
-                $totalQty = max(1, (int) ($equipment['total_quantity'] ?? 1));
-                $availQty = max(0, (int) ($equipment['available_quantity'] ?? 0));
-                $ratio = min(100, max(0, ($availQty / $totalQty) * 100));
-
-                if ($availQty === 0) {
-                    $stockState = 'is-empty';
-                    $stockLabel = 'Indisponible';
-                } elseif ($availQty === 1 || $ratio <= 25) {
-                    $stockState = 'is-low';
-                    $stockLabel = 'Stock limité';
-                } else {
-                    $stockState = 'is-ok';
-                    $stockLabel = 'Disponible';
-                }
+                $totalQty = max(1, (int) ($eq['total_quantity'] ?? 1));
+                $availQty = max(0, (int) ($eq['available_quantity'] ?? 0));
+                $ratio = (int) round(min(100, max(0, $availQty / $totalQty * 100)));
+                if ($availQty === 0)                     { $state = 'is-empty'; $label = 'Indisponible'; }
+                elseif ($availQty === 1 || $ratio <= 25) { $state = 'is-low';   $label = 'Stock limité'; }
+                else                                     { $state = 'is-ok';    $label = 'Disponible'; }
+                $archived = !empty($eq['archived_at']);
+                $price = $eq['purchase_price'] ?? null;
                 ?>
-                <article class="equipment-card <?= $stockState ?>">
+                <article class="equipment-card<?= $archived ? ' is-archived' : '' ?>">
                     <div class="equipment-visual">
-                        <span class="equipment-icon" aria-hidden="true"><?= e($equipment['icon'] ?? '📦') ?></span>
-                        <span class="stock-pill <?= $stockState ?>"><?= e($stockLabel) ?></span>
+                        <?php /* L'icône vient de la base (colonne icon), repli 📦 comme dans la version de référence */ ?>
+                        <span class="equipment-icon" aria-hidden="true"><?= e((string) ($eq['icon'] ?? '📦')) ?></span>
+                        <span class="stock-pill <?= $archived ? 'is-empty' : $state ?>"><?= $archived ? 'Archivé' : e($label) ?></span>
                     </div>
-
                     <div class="equipment-card-body">
                         <div class="equipment-meta">
-                            <span class="category-tag"><?= e($equipment['category_name'] ?? 'Non classé') ?></span>
-                            <?php if (!empty($equipment['purchase_price']) || $equipment['purchase_price'] === 0 || $equipment['purchase_price'] === 0.0): ?>
-                                <span
-                                    class="equipment-price"><?= number_format((float) $equipment['purchase_price'], 2, ',', ' ') ?>
-                                    €</span>
+                            <span class="category-tag"><?= e((string) ($eq['category_name'] ?? 'Non classé')) ?></span>
+                            <?php if ($price !== null && $price !== ''): ?>
+                                <span class="equipment-price"><?= e(ui_money($price)) ?></span>
                             <?php endif; ?>
                         </div>
-
-                        <h2><?= e($equipment['name']) ?></h2>
-
+                        <h2><a href="/equipments/<?= (int) $eq['id'] ?>"><?= e((string) $eq['name']) ?></a></h2>
                         <div class="stock-summary">
-                            <span><strong><?= $availQty ?></strong> / <?= $totalQty ?> exemplaire(s) disponible(s)</span>
-                            <span><?= (int) round($ratio) ?>%</span>
+                            <span><strong><?= $availQty ?></strong> / <?= (int) ($eq['total_quantity'] ?? 0) ?> exemplaire(s) disponible(s)</span>
+                            <span><?= $ratio ?>%</span>
                         </div>
-
-                        <div class="stock-bar" aria-hidden="true">
-                            <div class="stock-bar-fill <?= $stockState ?>" style="width: <?= $ratio ?>%;"></div>
-                        </div>
-
+                        <div class="stock-bar" aria-hidden="true"><div class="stock-bar-fill <?= $state ?>" style="width: <?= $ratio ?>%"></div></div>
                         <div class="equipment-card-footer">
-                            <a class="row-link" href="/equipments/<?= (int) $equipment['id'] ?>">
-                                Consulter le matériel →
-                            </a>
+                            <a class="row-link" href="/equipments/<?= (int) $eq['id'] ?>">Consulter le matériel <?= ui_icon('arrow-right', 'icon-sm') ?></a>
+                            <?php if (!$isStaff && !$archived && $availQty > 0): ?>
+                                <a class="btn btn-sm btn-secondary" href="/requests/create?equipment_id=<?= (int) $eq['id'] ?>">Demander</a>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </article>
-            <?php } ?>
+            <?php endforeach; ?>
         </section>
-        <?php if ($totalPages > 1): ?>
-            <nav class="pagination" aria-label="Pagination des équipements">
-                <span class="pagination-info">
-                    <?= $total ?> équipement(s) — Page <?= $page ?> / <?= $totalPages ?>
-                </span>
-
-                <div class="pagination-links">
-                    <?php if ($page > 1): ?>
-                        <a class="btn btn-secondary" href="<?= e($buildPageUrl($page - 1)) ?>">← Précédent</a>
-                    <?php endif; ?>
-
-                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                        <a class="pagination-page <?= $p === $page ? 'is-active' : '' ?>" href="<?= e($buildPageUrl($p)) ?>">
-                            <?= $p ?>
-                        </a>
-                    <?php endfor; ?>
-
-                    <?php if ($page < $totalPages): ?>
-                        <a class="btn btn-secondary" href="<?= e($buildPageUrl($page + 1)) ?>">Suivant →</a>
-                    <?php endif; ?>
-                </div>
-            </nav>
-        <?php endif; ?>
-    <?php } ?>
+        <?= ui_pagination($page, $totalPages, $total, '/equipments', $query, 'équipement(s)') ?>
+    <?php endif; ?>
 </div>
-<script nonce="<?= e($cspNonce) ?>" defer>
-    document.addEventListener('DOMContentLoaded', () => {
-        const form = document.querySelector('form.catalog-toolbar');
-        const resultsContainer = document.getElementById('catalog-results');
-
-        if (!form || !resultsContainer) return;
-
-        const searchInput = form.querySelector('input[name="search"]');
-        const categorySelect = form.querySelector('select[name="category"]');
-        const availableSelect = form.querySelector('select[name="available"]');
-        const sortSelect = form.querySelector('select[name="sort"]');
-        const pageInput = form.querySelector('input[name="page"]');
-
-        let debounceTimer = null;
-        let activeController = null;
-
-        const syncUrlFromForm = (targetPage = 1) => {
-            const url = new URL(window.location.href);
-
-            const searchVal = searchInput ? searchInput.value.trim() : '';
-            const categoryVal = categorySelect ? categorySelect.value : '';
-            const availableVal = availableSelect ? availableSelect.value : '';
-            const sortVal = sortSelect ? sortSelect.value : 'id';
-
-            if (searchVal !== '') {
-                url.searchParams.set('search', searchVal);
-            } else {
-                url.searchParams.delete('search');
-            }
-
-            if (categoryVal !== '') {
-                url.searchParams.set('category', categoryVal);
-            } else {
-                url.searchParams.delete('category');
-            }
-
-            if (availableVal !== '') {
-                url.searchParams.set('available', availableVal);
-            } else {
-                url.searchParams.delete('available');
-            }
-
-            if (sortVal !== '' && sortVal !== 'id') {
-                url.searchParams.set('sort', sortVal);
-            } else {
-                url.searchParams.delete('sort');
-            }
-
-            if (targetPage > 1) {
-                url.searchParams.set('page', String(targetPage));
-            } else {
-                url.searchParams.delete('page');
-            }
-
-            window.history.replaceState({}, '', url);
-            return url;
-        };
-
-        // Charge les résultats via fetch sans recharger la page
-        const fetchAndRender = async (url) => {
-            if (activeController) {
-                activeController.abort();
-            }
-            activeController = new AbortController();
-
-            resultsContainer.style.opacity = '0.55';
-            resultsContainer.style.pointerEvents = 'none';
-
-            try {
-                const response = await fetch(url.toString(), {
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                    signal: activeController.signal,
-                });
-
-                if (!response.ok) return;
-
-                const html = await response.text();
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const nextResults = doc.getElementById('catalog-results');
-
-                if (nextResults) {
-                    resultsContainer.innerHTML = nextResults.innerHTML;
-                }
-            } catch (error) {
-                if (error.name !== 'AbortError') {
-                    console.error('Erreur lors du filtrage des équipements :', error);
-                }
-            } finally {
-                resultsContainer.style.opacity = '';
-                resultsContainer.style.pointerEvents = '';
-            }
-        };
-
-        const applyFilters = (targetPage = 1) => {
-            if (pageInput) {
-                pageInput.value = String(targetPage);
-            }
-            const url = syncUrlFromForm(targetPage);
-            fetchAndRender(url);
-        };
-
-        if (searchInput) {
-            searchInput.addEventListener('input', () => {
-                clearTimeout(debounceTimer);
-                debounceTimer = setTimeout(() => {
-                    applyFilters(1);
-                }, 300);
-            });
-        }
-
-        [categorySelect, availableSelect, sortSelect].forEach((selectEl) => {
-            if (!selectEl) return;
-            selectEl.addEventListener('change', () => {
-                clearTimeout(debounceTimer);
-                applyFilters(1);
-            });
-        });
-
-        form.addEventListener('submit', (event) => {
-            event.preventDefault();
-            clearTimeout(debounceTimer);
-            applyFilters(1);
-        });
-
-        const resetLink = form.querySelector('.catalog-reset');
-        if (resetLink) {
-            resetLink.addEventListener('click', (event) => {
-                event.preventDefault();
-                if (searchInput) searchInput.value = '';
-                if (categorySelect) categorySelect.value = '';
-                if (availableSelect) availableSelect.value = '';
-                if (sortSelect) sortSelect.value = 'id';
-                applyFilters(1);
-            });
-        }
-
-        resultsContainer.addEventListener('click', (event) => {
-            const pageLink = event.target.closest('.pagination a');
-            if (!pageLink) return;
-
-            event.preventDefault();
-            const linkUrl = new URL(pageLink.href);
-            const nextPage = parseInt(linkUrl.searchParams.get('page') || '1', 10);
-            applyFilters(Number.isNaN(nextPage) ? 1 : nextPage);
-        });
-    });
-</script>

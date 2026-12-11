@@ -14,6 +14,8 @@ class AuthGuard
             session_start();
         }
     }
+
+    /** Ajoute 'role' (alias de 'role_label') pour le code existant qui lit $user['role']. */
     private static function normalize(array $user): array
     {
         $user['role'] = $user['role_label'] ?? ($user['role'] ?? '');
@@ -36,10 +38,11 @@ class AuthGuard
         $userId = (int) $userId;
 
         if ($refreshFromDb) {
-            $userModel = new UserModel($db);
-            $user = $userModel->getById($userId);
-            if (!$user || (int) ($user['is_active'] ?? 0) !== 1) {
-                unset($_SESSION['user'], $_SESSION['user_id'], $_SESSION['user_role']);
+            $user = (new UserModel($db))->getById($userId);
+
+            // Compte supprimé ou désactivé depuis la connexion : on coupe la session
+            if (!$user || (int) $user['is_active'] !== 1) {
+                unset($_SESSION['user']);
                 return null;
             }
 
@@ -66,27 +69,31 @@ class AuthGuard
     public static function requireRole(PDO $db, string ...$allowedRoles): array
     {
         $user = self::requireAuth($db);
-        $role = $user['role_label'] ?? '';
+        $role = strtoupper((string) ($user['role_label'] ?? ''));
 
-        if (!\in_array($role, $allowedRoles, true)) {
-            Flight::response()->status(403);
-            $_SESSION['flash_error'] = "Accès refusé : vous n'avez pas les droits nécessaires.";
-            Flight::redirect('/dashboard');
-            Flight::halt();
+        if (!in_array($role, array_map('strtoupper', $allowedRoles), true)) {
+            self::deny();
         }
-
         return $user;
     }
 
-    /** Autorise les rôles de gestion du matériel définis dans Access::STAFF_ROLES. */
+    /** Responsable matériel + administrateur. */
     public static function requireStaff(PDO $db): array
     {
         $user = self::requireAuth($db);
-
         if (!Access::isStaff($user)) {
             self::deny();
         }
+        return $user;
+    }
 
+    /** Administrateur uniquement. */
+    public static function requireAdmin(PDO $db): array
+    {
+        $user = self::requireAuth($db);
+        if (!Access::isAdmin($user)) {
+            self::deny();
+        }
         return $user;
     }
 

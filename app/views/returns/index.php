@@ -1,37 +1,41 @@
-<section class="page-heading">
+<?php
+require_once __DIR__ . '/../partials/helpers.php';
+
+// ReturnController::index() envoie $returns (id, loan, date, received_by, items).
+$returns = $returns ?? [];
+?>
+<header class="page-header">
     <div>
-        <p class="eyebrow">RÉCEPTION DU MATÉRIEL</p>
+        <p class="eyebrow">Réception du matériel</p>
         <h1>Historique des retours</h1>
-        <p class="subtitle">Consultez les retours enregistrés pour chaque emprunteur.</p>
-    </div><a class="btn btn-primary" href="/returns/create">＋ Enregistrer un retour</a>
-</section>
-<section class="panel">
-    <div class="table-scroll">
-        <table>
-            <thead>
-                <tr>
-                    <th>RETOUR</th>
-                    <th>EMPRUNT</th>
-                    <th>DATE</th>
-                    <th>EMPRUNTEUR</th>
-                    <th>ÉQUIPEMENT(S)</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody><?php foreach ($returns as $item): ?>
-                    <tr>
-                        <td>#<?= (int) $item['id'] ?></td>
-                        <td>#<?= (int) $item['loan'] ?></td>
-                        <td><?= e($item['date']) ?></td>
-                        <td><?= e($item['received_by']) ?></td>
-                        <td><?= e($item['items']) ?></td>
-                        <td><a class="row-link" href="/management/return-record/<?= (int) $item['id'] ?>/edit">Corriger →</a></td>
-                    </tr><?php endforeach; ?>
-                <?php if (empty($returns)): ?>
-                    <tr>
-                        <td colspan="6">Aucun retour enregistré.</td>
-                    </tr><?php endif; ?>
-            </tbody>
-        </table>
+        <p class="subtitle">Consultez les retours enregistrés pour chaque emprunt.</p>
     </div>
+    <div class="page-actions"><a class="btn btn-primary" href="/returns/create"><?= ui_icon('plus') ?> Enregistrer un retour</a></div>
+</header>
+
+<section class="card">
+    <?php if (empty($returns)): ?>
+        <div class="empty-state"><div class="empty-icon"><?= ui_icon('return') ?></div><h3>Aucun retour enregistré</h3><p>Les retours apparaîtront ici dès que du matériel sera rendu.</p><a class="btn btn-primary" href="/returns/create">Enregistrer un retour</a></div>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Retour</th><th>Emprunt</th><th>Date</th><th>Reçu par</th><th>Équipement(s)</th><th></th></tr></thead>
+                <tbody>
+                <?php foreach ($returns as $r): ?>
+                    <tr>
+                        <td><strong>#<?= (int) $r['id'] ?></strong></td>
+                        <td><a class="link" href="/loans/<?= (int) $r['loan'] ?>">#<?= (int) $r['loan'] ?></a></td>
+                        <td class="nowrap"><?= e((string) $r['date']) ?></td>
+                        <td><?= e((string) $r['received_by']) ?></td>
+                        <td class="table-clip"><?= e((string) $r['items']) ?></td>
+                        <td class="actions"><a class="row-link" href="/management/return-record/<?= (int) $r['id'] ?>/edit">Corriger <?= ui_icon('arrow-right', 'icon-sm') ?></a></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php if (isset($totalPages)): ?>
+            <?= ui_pagination((int) ($page ?? 1), (int) $totalPages, (int) ($total ?? count($returns)), '/returns', [], 'retour(s)') ?>
+        <?php endif; ?>
+    <?php endif; ?>
 </section>

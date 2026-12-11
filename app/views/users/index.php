@@ -1,269 +1,84 @@
 <?php
-$queryParams = $_GET;
+require_once __DIR__ . '/../partials/helpers.php';
 
-$buildPageUrl = function (int $targetPage) use ($queryParams): string {
-    $queryParams['page'] = $targetPage;
-    return '/users?' . http_build_query($queryParams);
-};
+// UserController::index() envoie : $users, $roles, $departments, $filters (search, role_id, department_id, is_active),
+// $perPage, $page, $totalPages, $total.
+$users = $users ?? [];
+$roles = $roles ?? [];
+$departments = $departments ?? [];
+$filters = array_merge(['search' => '', 'role_id' => '', 'department_id' => '', 'is_active' => ''], $filters ?? []);
+$perPage = (int) ($perPage ?? 10);
+$page = (int) ($page ?? 1);
+$totalPages = (int) ($totalPages ?? 1);
+$total = (int) ($total ?? count($users));
+
+$query = [
+    'search'        => $filters['search'],
+    'role_id'       => $filters['role_id'],
+    'department_id' => $filters['department_id'],
+    'is_active'     => $filters['is_active'],
+    'per_page'      => $perPage !== 10 ? $perPage : null,
+];
+$hasFilter = ($filters['search'] !== '' || $filters['role_id'] !== '' || $filters['department_id'] !== '' || $filters['is_active'] !== '');
 ?>
-
-<section class="page-heading">
+<header class="page-header">
     <div>
-        <p class="eyebrow">COMPTES ET ACCÈS</p>
+        <p class="eyebrow">Comptes et accès</p>
         <h1>Utilisateurs</h1>
-        <p class="subtitle">
-            Consultez et gérez les comptes de la plateforme.
-        </p>
+        <p class="subtitle">Consultez et gérez les comptes de la plateforme.</p>
     </div>
+    <div class="page-actions"><a class="btn btn-primary" href="/users/create"><?= ui_icon('plus') ?> Nouvel utilisateur</a></div>
+</header>
 
-    <a class="btn btn-primary" href="/users/create">
-        ＋ Nouvel utilisateur
-    </a>
-</section>
+<form class="toolbar" method="get" action="/users" data-live-filter="#users-results" role="search">
+    <label class="search-box"><?= ui_icon('search') ?><input type="search" name="search" value="<?= e((string) $filters['search']) ?>" placeholder="Nom, prénom, username, email…" aria-label="Rechercher"></label>
+    <select class="select" name="role_id" aria-label="Rôle">
+        <option value="">Tous les rôles</option>
+        <?php foreach ($roles as $r): ?><option value="<?= (int) $r['id'] ?>" <?= (string) $filters['role_id'] === (string) $r['id'] ? 'selected' : '' ?>><?= e(ui_role_label($r['label'])) ?></option><?php endforeach; ?>
+    </select>
+    <select class="select" name="department_id" aria-label="Département">
+        <option value="">Tous les départements</option>
+        <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>" <?= (string) $filters['department_id'] === (string) $d['id'] ? 'selected' : '' ?>><?= e((string) $d['name']) ?></option><?php endforeach; ?>
+    </select>
+    <select class="select" name="is_active" aria-label="État du compte">
+        <option value="" <?= $filters['is_active'] === '' ? 'selected' : '' ?>>Tous les états</option>
+        <option value="1" <?= (string) $filters['is_active'] === '1' ? 'selected' : '' ?>>Actifs</option>
+        <option value="0" <?= (string) $filters['is_active'] === '0' ? 'selected' : '' ?>>Inactifs</option>
+    </select>
+    <select class="select" name="per_page" aria-label="Résultats par page">
+        <?php foreach ([5, 10, 20, 50] as $size): ?><option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?> / page</option><?php endforeach; ?>
+    </select>
+    <noscript><button class="btn btn-secondary" type="submit">Rechercher</button></noscript>
+    <?php if ($hasFilter): ?><a class="catalog-reset" href="/users" data-reset>Réinitialiser</a><?php endif; ?>
+</form>
 
-<!-- RECHERCHE ET FILTRES -->
-<section class="panel">
-    <form method="GET" action="/users" class="filters-form">
-
-        <div class="filter-search">
-            <label for="search">Rechercher un utilisateur</label>
-            <input
-                type="search"
-                id="search"
-                name="search"
-                placeholder="Nom, prénom, username, email..."
-                value="<?= e($filters['search']) ?>"
-            >
-        </div>
-
-        <div class="filter-group">
-            <label for="role_id">Rôle</label>
-            <select name="role_id" id="role_id">
-                <option value="">Tous les rôles</option>
-
-                <?php foreach ($roles as $role): ?>
-                    <option
-                        value="<?= (int) $role['id'] ?>"
-                        <?= (string) $filters['role_id'] === (string) $role['id'] ? 'selected' : '' ?>
-                    >
-                        <?= e($role['label']) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-
-        <div class="filter-group">
-            <label for="department_id">Département</label>
-            <select name="department_id" id="department_id">
-                <option value="">Tous les départements</option>
-
-                <?php foreach ($departments as $department): ?>
-                    <option
-                        value="<?= (int) $department['id'] ?>"
-                        <?= (string) $filters['department_id'] === (string) $department['id'] ? 'selected' : '' ?>
-                    >
-                        <?= e($department['name']) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-
-        <div class="filter-group">
-            <label for="is_active">État du compte</label>
-            <select name="is_active" id="is_active">
-                <option value="">Tous les états</option>
-                <option value="1"
-                    <?= $filters['is_active'] === '1' ? 'selected' : '' ?>>
-                    Actif
-                </option>
-                <option value="0"
-                    <?= $filters['is_active'] === '0' ? 'selected' : '' ?>>
-                    Inactif
-                </option>
-            </select>
-        </div>
-
-        <div class="filter-group">
-            <label for="per_page">Résultats par page</label>
-            <select name="per_page" id="per_page">
-                <?php foreach ([5, 10, 20, 50] as $size): ?>
-                    <option
-                        value="<?= $size ?>"
-                        <?= $perPage === $size ? 'selected' : '' ?>
-                    >
-                        <?= $size ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-
-        <div class="filter-actions">
-            <button type="submit" class="btn btn-primary">
-                Rechercher
-            </button>
-
-            <a href="/users" class="btn btn-secondary">
-                Réinitialiser
-            </a>
-        </div>
-
-    </form>
-</section>
-
-<!-- TABLEAU DES UTILISATEURS -->
-<section class="panel">
-
-    <div class="table-summary">
-        <p>
-            <strong><?= $total ?></strong>
-            utilisateur(s) trouvé(s)
-        </p>
-
-        <p>
-            Page <?= $page ?> sur <?= $totalPages ?>
-        </p>
-    </div>
-
-    <div class="table-scroll">
-        <table>
-            <thead>
-                <tr>
-                    <th>UTILISATEUR</th>
-                    <th>NOM COMPLET</th>
-                    <th>ADRESSE E-MAIL</th>
-                    <th>RÔLE</th>
-                    <th>DÉPARTEMENT</th>
-                    <th>ÉTAT</th>
-                    <th></th>
-                </tr>
-            </thead>
-
-            <tbody>
-                <?php if (!empty($users)): ?>
-
-                    <?php foreach ($users as $user): ?>
+<div id="users-results">
+    <section class="card">
+        <?php if (empty($users)): ?>
+            <div class="empty-state"><div class="empty-icon"><?= ui_icon('users') ?></div><h3>Aucun utilisateur trouvé</h3><p>Aucun utilisateur ne correspond à votre recherche.</p></div>
+        <?php else: ?>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Utilisateur</th><th>Nom complet</th><th>Rôle</th><th>Département</th><th>État</th><th></th></tr></thead>
+                    <tbody>
+                    <?php foreach ($users as $u): ?>
                         <tr>
                             <td>
-                                <strong>
-                                    <?= e($user['username']) ?>
-                                </strong>
+                                <div class="cell-user"><span class="avatar avatar-sm"><?= e(ui_initials($u)) ?></span>
+                                    <div><a class="link" href="/users/<?= (int) $u['id'] ?>"><?= e((string) $u['username']) ?></a><span class="cell-sub"><?= e((string) $u['email']) ?></span></div>
+                                </div>
                             </td>
-
-                            <td>
-                                <?= e($user['first_name'] . ' ' . $user['last_name']) ?>
-                            </td>
-
-                            <td>
-                                <?= e($user['email']) ?>
-                            </td>
-
-                            <td>
-                                <?= e($user['role_label']) ?>
-                            </td>
-
-                            <td>
-                                <?= e($user['department_name'] ?? 'Non attribué') ?>
-                            </td>
-
-                            <td>
-                                <span class="status <?= (int) $user['is_active'] === 1 ? 'available' : 'unavailable' ?>">
-                                    <?= (int) $user['is_active'] === 1 ? 'ACTIF' : 'INACTIF' ?>
-                                </span>
-                            </td>
-
-                            <td>
-                                <a
-                                    class="row-link"
-                                    href="/users/<?= (int) $user['id'] ?>"
-                                >
-                                    Voir →
-                                </a>
-                            </td>
+                            <td><?= e(ui_full_name($u)) ?></td>
+                            <td><?= ui_badge($u['role_label'], ui_role_label($u['role_label']), 'neutral') ?></td>
+                            <td><?= e((string) ($u['department_name'] ?? 'Non attribué')) ?></td>
+                            <td><?= (int) $u['is_active'] === 1 ? ui_badge('ACTIF', 'Actif', 'success') : ui_badge('INACTIF', 'Inactif', 'danger') ?></td>
+                            <td class="actions"><a class="row-link" href="/users/<?= (int) $u['id'] ?>">Voir <?= ui_icon('arrow-right', 'icon-sm') ?></a></td>
                         </tr>
                     <?php endforeach; ?>
-
-                <?php else: ?>
-
-                    <tr>
-                        <td colspan="7" class="empty-state">
-                            Aucun utilisateur ne correspond à votre recherche.
-                        </td>
-                    </tr>
-
-                <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- PAGINATION -->
-    <?php if ($totalPages > 1): ?>
-
-        <div class="pagination">
-
-            <?php if ($page > 1): ?>
-                <a href="<?= e($buildPageUrl($page - 1)) ?>"
-                   class="pagination-link">
-                    ← Précédent
-                </a>
-            <?php else: ?>
-                <span class="pagination-link disabled">
-                    ← Précédent
-                </span>
-            <?php endif; ?>
-
-            <div class="pagination-pages">
-
-                <?php
-                $startPage = max(1, $page - 2);
-                $endPage = min($totalPages, $page + 2);
-                ?>
-
-                <?php if ($startPage > 1): ?>
-                    <a href="<?= e($buildPageUrl(1)) ?>"
-                       class="pagination-link">1</a>
-
-                    <?php if ($startPage > 2): ?>
-                        <span class="pagination-dots">...</span>
-                    <?php endif; ?>
-                <?php endif; ?>
-
-                <?php for ($i = $startPage; $i <= $endPage; $i++): ?>
-                    <a
-                        href="<?= e($buildPageUrl($i)) ?>"
-                        class="pagination-link <?= $i === $page ? 'active' : '' ?>"
-                    >
-                        <?= $i ?>
-                    </a>
-                <?php endfor; ?>
-
-                <?php if ($endPage < $totalPages): ?>
-
-                    <?php if ($endPage < $totalPages - 1): ?>
-                        <span class="pagination-dots">...</span>
-                    <?php endif; ?>
-
-                    <a href="<?= e($buildPageUrl($totalPages)) ?>"
-                       class="pagination-link">
-                        <?= $totalPages ?>
-                    </a>
-
-                <?php endif; ?>
-
+                    </tbody>
+                </table>
             </div>
-
-            <?php if ($page < $totalPages): ?>
-                <a href="<?= e($buildPageUrl($page + 1)) ?>"
-                   class="pagination-link">
-                    Suivant →
-                </a>
-            <?php else: ?>
-                <span class="pagination-link disabled">
-                    Suivant →
-                </span>
-            <?php endif; ?>
-
-        </div>
-
-    <?php endif; ?>
-
-</section>
+            <?= ui_pagination($page, $totalPages, $total, '/users', $query, 'utilisateur(s)') ?>
+        <?php endif; ?>
+    </section>
+</div>
