@@ -3,6 +3,7 @@ require_once __DIR__ . '/../partials/helpers.php';
 
 $stats = $stats ?? [];
 $requests = $requests ?? [];
+$dailyRequests = $dailyRequests ?? [];
 $period = $period ?? 'today';
 $late = (int) ($stats['late_loans'] ?? 0);
 
@@ -13,6 +14,16 @@ $periodLabels = [
     '30d' => ['Demandes (30 jours)', 'Déposées sur les 30 derniers jours'],
 ];
 $requestPeriodLabel = $periodLabels[$period] ?? $periodLabels['today'];
+$chartValues = array_column($dailyRequests, 'total');
+$chartMax = max(1, $chartValues === [] ? 0 : max($chartValues));
+$chartTickCount = min(4, $chartMax);
+$chartLabelInterval = max(1, (int) ceil(count($dailyRequests) / 6));
+$chartPlotLeft = 48;
+$chartPlotTop = 18;
+$chartPlotWidth = 720;
+$chartPlotHeight = 176;
+$chartBottom = $chartPlotTop + $chartPlotHeight;
+$chartSlotWidth = $chartPlotWidth / max(1, count($dailyRequests));
 $cards = [
     ['Équipements',        (int) ($stats['equipment'] ?? 0),    'box',          'blue',   'Modèles au catalogue',     '/equipments'],
     ['Disponibles',        (int) ($stats['available'] ?? 0),    'check-circle', 'green',  'Prêts à être empruntés',   '/equipments?available=1'],
@@ -65,6 +76,47 @@ $totalUnits = max(1, (int) ($unitTotalSum ?? 0));
             <div class="stat-foot"><?= e($foot) ?></div>
         </a>
     <?php endforeach; ?>
+</section>
+
+<section class="card request-trend-card" aria-labelledby="request-trend-heading">
+    <div class="card-header">
+        <div>
+            <h2 id="request-trend-heading">Évolution des demandes</h2>
+            <p>Demandes déposées par jour sur la période sélectionnée.</p>
+        </div>
+    </div>
+    <div class="request-trend-scroll" role="region" aria-label="Graphique des demandes, défilement horizontal possible" tabindex="0">
+        <svg class="request-trend-chart" viewBox="0 0 800 240" role="img" aria-labelledby="request-trend-title request-trend-description">
+            <title id="request-trend-title">Nombre de demandes déposées chaque jour</title>
+            <desc id="request-trend-description">
+                <?= (int) ($stats['requests_in_period'] ?? 0) ?> demande(s) au total sur <?= count($dailyRequests) ?> jour(s). Chaque barre représente une journée.
+            </desc>
+            <?php for ($tick = 0; $tick <= $chartTickCount; $tick++): ?>
+                <?php
+                $tickY = $chartBottom - ($chartPlotHeight * $tick / $chartTickCount);
+                $tickValue = (int) round($chartMax * $tick / $chartTickCount);
+                ?>
+                <line class="request-chart-gridline" x1="<?= $chartPlotLeft ?>" y1="<?= $tickY ?>" x2="<?= $chartPlotLeft + $chartPlotWidth ?>" y2="<?= $tickY ?>"></line>
+                <text class="request-chart-axis" x="<?= $chartPlotLeft - 8 ?>" y="<?= $tickY + 4 ?>" text-anchor="end"><?= $tickValue ?></text>
+            <?php endfor; ?>
+            <?php foreach ($dailyRequests as $index => $point): ?>
+                <?php
+                $value = (int) $point['total'];
+                $barHeight = $chartPlotHeight * $value / $chartMax;
+                $barWidth = min(22, $chartSlotWidth * 0.68);
+                $barX = $chartPlotLeft + ($index * $chartSlotWidth) + (($chartSlotWidth - $barWidth) / 2);
+                $barY = $chartBottom - max(2, $barHeight);
+                ?>
+                <rect class="request-chart-bar" x="<?= $barX ?>" y="<?= $barY ?>" width="<?= $barWidth ?>" height="<?= max(2, $barHeight) ?>" rx="3">
+                    <title><?= e($point['date']) ?>: <?= $value ?> demande(s)</title>
+                </rect>
+                <?php if ($index % $chartLabelInterval === 0 || $index === count($dailyRequests) - 1): ?>
+                    <text class="request-chart-axis request-chart-date" x="<?= $chartPlotLeft + (($index + 0.5) * $chartSlotWidth) ?>" y="226" text-anchor="middle"><?= e($point['label']) ?></text>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </svg>
+    </div>
+    <p class="request-chart-summary"><?= (int) ($stats['requests_in_period'] ?? 0) ?> demande(s) au total pour cette période.</p>
 </section>
 
 <div class="grid grid-main-wide">
