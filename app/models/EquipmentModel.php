@@ -151,6 +151,14 @@ class EquipmentModel
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function getFilterOptions(): array
+    {
+        $stmt = $this->db->query(
+            "SELECT id, name FROM " . TableNames::EQUIPMENT . " ORDER BY name ASC"
+        );
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /** Crée l'équipement et, si $initialUnits > 0, autant d'unités (condition NEUF/BON, DISPONIBLE). */
     public function create(
         string $name,

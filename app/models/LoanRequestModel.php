@@ -21,7 +21,13 @@ class LoanRequestModel
         ?int $userId = null,
         ?int $statusId = null,
         int $page = 1,
-        int $perPage = 10
+        int $perPage = 10,
+        ?int $equipmentId = null,
+        string $search = '',
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        string $sortBy = 'requested_at',
+        string $sortDir = 'DESC'
     ): array {
         $where = [];
         $params = [];
@@ -36,9 +42,53 @@ class LoanRequestModel
             $params[':id_status'] = $statusId;
         }
 
-        $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+        if ($equipmentId !== null && $equipmentId > 0) {
+            $where[] = "EXISTS (SELECT 1 FROM " . TableNames::LOAN_REQUEST_ITEM . " filter_ri
+                                WHERE filter_ri.id_request = r.id AND filter_ri.id_equipment = :id_equipment)";
+            $params[':id_equipment'] = $equipmentId;
+        }
 
-        $countStmt = $this->db->prepare("SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST . " r $whereSql");
+        if ($search !== '') {
+            $where[] = "(u.username LIKE :search_user OR u.first_name LIKE :search_first_name
+                         OR u.last_name LIKE :search_last_name OR r.reason LIKE :search_reason
+                         OR EXISTS (SELECT 1 FROM " . TableNames::LOAN_REQUEST_ITEM . " search_ri
+                                    INNER JOIN " . TableNames::EQUIPMENT . " search_e
+                                        ON search_e.id = search_ri.id_equipment
+                                    WHERE search_ri.id_request = r.id AND search_e.name LIKE :search_equipment))";
+            $pattern = '%' . trim($search) . '%';
+            $params[':search_user'] = $pattern;
+            $params[':search_first_name'] = $pattern;
+            $params[':search_last_name'] = $pattern;
+            $params[':search_reason'] = $pattern;
+            $params[':search_equipment'] = $pattern;
+        }
+
+        if ($dateFrom !== null) {
+            $where[] = "date(r.requested_at) >= :date_from";
+            $params[':date_from'] = $dateFrom;
+        }
+
+        if ($dateTo !== null) {
+            $where[] = "date(r.requested_at) <= :date_to";
+            $params[':date_to'] = $dateTo;
+        }
+
+        $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+        $allowedSort = [
+            'id' => 'r.id',
+            'requested_at' => 'r.requested_at',
+            'desired_borrow_date' => 'r.desired_borrow_date',
+            'expected_return_date' => 'r.expected_return_date',
+            'status' => 's.name',
+            'requester' => 'u.last_name',
+        ];
+        $orderCol = $allowedSort[$sortBy] ?? 'r.requested_at';
+        $orderDir = strtoupper($sortDir) === 'ASC' ? 'ASC' : 'DESC';
+
+        $from = " FROM " . TableNames::LOAN_REQUEST . " r
+                  INNER JOIN " . TableNames::USER . " u ON u.id = r.id_user
+                  INNER JOIN " . TableNames::REQUEST_STATUS . " s ON s.id = r.id_status ";
+        $countStmt = $this->db->prepare("SELECT COUNT(*) $from $whereSql");
         $countStmt->execute($params);
         $total = (int) $countStmt->fetchColumn();
 
@@ -50,11 +100,9 @@ class LoanRequestModel
                        u.username, u.first_name, u.last_name,
                        s.name AS status_name,
                        (SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST_ITEM . " ri WHERE ri.id_request = r.id) AS item_count
-                FROM " . TableNames::LOAN_REQUEST . " r
-                INNER JOIN " . TableNames::USER . " u ON u.id = r.id_user
-                INNER JOIN " . TableNames::REQUEST_STATUS . " s ON s.id = r.id_status
+                $from
                 $whereSql
-                ORDER BY r.requested_at DESC, r.id DESC
+                ORDER BY $orderCol $orderDir, r.id DESC
                 LIMIT :limit OFFSET :offset";
 
         $stmt = $this->db->prepare($sql);
