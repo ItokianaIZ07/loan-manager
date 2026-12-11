@@ -3,6 +3,7 @@ require_once __DIR__ . '/../partials/helpers.php';
 
 $currentUser = ui_user($currentUser ?? null);
 $isStaff = ui_is_staff($currentUser);
+$isAdmin = ui_is_admin($currentUser);
 
 // Champs lus dans $equipment : exactement ceux de la version de référence.
 $equipmentId = (int) ($equipment['id'] ?? 0);
