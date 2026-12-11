@@ -41,6 +41,7 @@ $lastIndex = count($trail) - 1;
                     <strong><?= e(ui_full_name($currentUser) ?: 'Utilisateur') ?></strong>
                     <small><?= e((string) ($currentUser['email'] ?? '')) ?></small>
                 </div>
+                <a class="dropdown-item" href="/profile" role="menuitem"><?= ui_icon('users') ?> Mon profil</a>
                 <form action="/logout" method="post">
                     <button class="dropdown-item danger" type="submit" role="menuitem"><?= ui_icon('logout') ?> Se déconnecter</button>
                 </form>
