@@ -92,6 +92,11 @@ $router->group('', function (Router $router) use ($app) {
         (new ProfileController($db))->update($user);
     });
 
+    $router->post('/profile/password', function () use ($db) {
+        $user = AuthGuard::requireAuth($db);
+        (new ProfileController($db))->updatePassword($user);
+    });
+
     // Responsable matériel + admin
     // $router->get('/dashboard', function () use ($app, $db) {
     //     AuthGuard::requireAuth($db);
