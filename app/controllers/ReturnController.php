@@ -67,11 +67,16 @@ class ReturnController
     {
         $loanModel = new LoanModel($this->db);
         $loanItemModel = new LoanItemModel($this->db);
+        $formData = $_SESSION['return_form_data'] ?? [];
+        $errors = $_SESSION['return_form_errors'] ?? [];
+        unset($_SESSION['return_form_data'], $_SESSION['return_form_errors']);
 
         // Prêts ayant encore au moins une unité à rendre
         $loans = $this->loansToReturn($loanModel);
 
-        $selectedLoanId = (isset($_GET['loan']) && ctype_digit((string) $_GET['loan'])) ? (int) $_GET['loan'] : 0;
+        $selectedLoanId = (int) ($formData['id_loan'] ?? (
+            isset($_GET['loan']) && ctype_digit((string) $_GET['loan']) ? (int) $_GET['loan'] : 0
+        ));
         if ($selectedLoanId === 0 && $loans) {
             $selectedLoanId = (int) $loans[0]['id'];
         }
@@ -96,30 +101,50 @@ class ReturnController
             'selectedLoanId' => $selectedLoanId,
             'loanItems'      => $loanItems,
             'conditions'     => EquipmentUnitModel::CONDITIONS,
+            'formData'       => $formData,
+            'errors'         => $errors,
         ], 'layouts/admin.php');
     }
 
     /** Enregistrement du retour (POST /returns). */
     public function store(): void
     {
-        $loanId = (isset($_POST['id_loan']) && ctype_digit((string) $_POST['id_loan'])) ? (int) $_POST['id_loan'] : 0;
-        $selected = isset($_POST['items']) && is_array($_POST['items']) ? array_map('intval', $_POST['items']) : [];
-        $conditions = isset($_POST['condition']) && is_array($_POST['condition']) ? $_POST['condition'] : [];
-        $notes = isset($_POST['notes']) && is_array($_POST['notes']) ? $_POST['notes'] : [];
-        $generalNotes = trim((string) ($_POST['general_notes'] ?? ''));
+        $rawLoanId = $_POST['id_loan'] ?? null;
+        $loanId = \is_scalar($rawLoanId) && ctype_digit((string) $rawLoanId) ? (int) $rawLoanId : 0;
+        $selected = [];
+        $rawSelected = $_POST['items'] ?? [];
+        if (\is_array($rawSelected)) {
+            foreach ($rawSelected as $rawId) {
+                $selected[] = \is_scalar($rawId) && filter_var($rawId, FILTER_VALIDATE_INT) !== false
+                    ? (int) $rawId
+                    : 0;
+            }
+        }
+        $conditions = \is_array($_POST['condition'] ?? null) ? $_POST['condition'] : [];
+        $notes = \is_array($_POST['notes'] ?? null) ? $_POST['notes'] : [];
+        $generalNotes = \is_string($_POST['general_notes'] ?? null) ? trim($_POST['general_notes']) : '';
 
         $back = '/returns/create' . ($loanId > 0 ? '?loan=' . $loanId : '');
 
         if ($loanId === 0 || empty($selected)) {
-            $this->flashError('Sélectionnez un emprunt et au moins un exemplaire retourné.');
-            $this->app->redirect($back);
+            $errors = $loanId === 0
+                ? ['id_loan' => 'Sélectionnez un emprunt valide.']
+                : ['items' => 'Sélectionnez au moins un exemplaire à retourner.'];
+            $this->failReturnForm($back, $loanId, $selected, $conditions, $notes, $generalNotes, $errors);
+            return;
+        }
+        if (strlen($generalNotes) > 2000) {
+            $this->failReturnForm($back, $loanId, $selected, $conditions, $notes, $generalNotes, [
+                'general_notes' => 'Les observations ne peuvent pas dépasser 2000 caractères.',
+            ]);
             return;
         }
 
         $loanModel = new LoanModel($this->db);
         if ($loanModel->getById($loanId) === null) {
-            $this->flashError('Emprunt introuvable.');
-            $this->app->redirect('/returns/create');
+            $this->failReturnForm('/returns/create', $loanId, $selected, $conditions, $notes, $generalNotes, [
+                'id_loan' => 'Sélectionnez un emprunt valide.',
+            ]);
             return;
         }
 
@@ -131,23 +156,34 @@ class ReturnController
 
         $items = [];
         foreach (array_unique($selected) as $loanItemId) {
-            $condition = strtoupper(trim((string) ($conditions[$loanItemId] ?? '')));
+            $rawCondition = $conditions[$loanItemId] ?? '';
+            $condition = \is_string($rawCondition) ? strtoupper(trim($rawCondition)) : '';
+            $rawNote = $notes[$loanItemId] ?? '';
+            $note = \is_string($rawNote) ? $rawNote : '';
 
             if (!in_array($loanItemId, $pendingIds, true)) {
-                $this->flashError('Un des exemplaires sélectionnés a déjà été rendu ou n\'appartient pas à cet emprunt.');
-                $this->app->redirect($back);
+                $this->failReturnForm($back, $loanId, $selected, $conditions, $notes, $generalNotes, [
+                    'items' => 'Un exemplaire sélectionné a déjà été rendu ou n’appartient pas à cet emprunt.',
+                ]);
                 return;
             }
             if (!in_array($condition, EquipmentUnitModel::CONDITIONS, true)) {
-                $this->flashError('État invalide pour un des exemplaires.');
-                $this->app->redirect($back);
+                $this->failReturnForm($back, $loanId, $selected, $conditions, $notes, $generalNotes, [
+                    'condition:' . $loanItemId => 'Choisissez un état valide.',
+                ]);
+                return;
+            }
+            if (strlen($note) > 1000) {
+                $this->failReturnForm($back, $loanId, $selected, $conditions, $notes, $generalNotes, [
+                    'notes:' . $loanItemId => 'La remarque ne peut pas dépasser 1000 caractères.',
+                ]);
                 return;
             }
 
             $items[] = [
                 'id_loan_item'        => $loanItemId,
                 'condition_on_return' => $condition,
-                'notes'               => (string) ($notes[$loanItemId] ?? ''),
+                'notes'               => $note,
             ];
         }
 
@@ -203,5 +239,39 @@ class ReturnController
     private function flashError(string $message): void
     {
         $_SESSION['flash_error'] = $message;
+    }
+
+    private function failReturnForm(
+        string $url,
+        int $loanId,
+        array $selected,
+        array $conditions,
+        array $notes,
+        string $generalNotes,
+        array $errors
+    ): void {
+        $safeConditions = [];
+        foreach ($conditions as $id => $condition) {
+            if (\is_scalar($id) && \is_scalar($condition)) {
+                $safeConditions[(string) $id] = (string) $condition;
+            }
+        }
+        $safeNotes = [];
+        foreach ($notes as $id => $note) {
+            if (\is_scalar($id) && \is_scalar($note)) {
+                $safeNotes[(string) $id] = (string) $note;
+            }
+        }
+
+        $_SESSION['return_form_data'] = [
+            'id_loan' => $loanId,
+            'items' => array_values(array_unique(array_filter(array_map('intval', $selected), static fn(int $id): bool => $id > 0))),
+            'condition' => $safeConditions,
+            'notes' => $safeNotes,
+            'general_notes' => $generalNotes,
+        ];
+        $_SESSION['return_form_errors'] = $errors;
+        $_SESSION['flash_error'] = 'Vérifiez les champs signalés.';
+        $this->app->redirect($url);
     }
 }

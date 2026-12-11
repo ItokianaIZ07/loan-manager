@@ -6,7 +6,6 @@ use app\models\EquipmentModel;
 use app\models\CategoryModel;
 use app\models\EquipmentUnitModel;
 use app\services\Access;
-use Exception;
 use flight\Engine;
 use PDO;
 
@@ -194,43 +193,40 @@ class EquipmentController
     {
         $categoryModel = new CategoryModel($this->db);
         $categories = $categoryModel->getAll();
+        $formState = $this->consumeFormState('equipment:create');
 
-        render_page('equipment/create.php', ['title' => 'Ajouter un équipement', 'pageHeading' => 'Nouvel équipement', 'categories' => $categories]);
+        render_page('equipment/create.php', [
+            'title' => 'Ajouter un équipement',
+            'pageHeading' => 'Nouvel équipement',
+            'categories' => $categories,
+            'oldInput' => $formState['data'],
+            'errors' => $formState['errors'],
+        ]);
     }
 
     public function store(): void
     {
-        $name = $_POST['name'];
-        $categoryId = $_POST['id_category'];
-        $purchase_date = $_POST['purchase_date'];
-        $purchase_price = $_POST['purchase_price'];
-        $message = '';
-
-        if (!$name || !$categoryId || !$purchase_date || !$purchase_price) {
-            $message = 'Veuillez remplir toutes les champs';
-        }
-
-        if ($purchase_price < 0) {
-            $message = 'le prix doit être positif';
-        }
-
-        if ($message !== '') {
-            $_SESSION['flash_error'] = $message;
-            $this->app->redirect('/equipments/create', 400);
-            $this->app->halt(400, $message);
+        $input = $this->equipmentFormInput();
+        $errors = $this->validateEquipmentInput($input);
+        if ($errors !== []) {
+            $this->failEquipmentForm('equipment:create', '/equipments/create', $input, $errors);
             return;
         }
 
-        $model = new EquipmentModel($this->db);
-        try {
-            $model->create($name, $purchase_date, (float) $purchase_price, (int) $categoryId);
-        } catch (Exception $e) {
-            $_SESSION['flash_error'] = $e;
-            $this->app->redirect('/equipments/create', 500);
-            $this->app->halt(500, $e);
+        $createdId = (new EquipmentModel($this->db))->create(
+            $input['name'],
+            $input['purchase_date'] !== '' ? $input['purchase_date'] : null,
+            $input['purchase_price'] !== '' ? (float) $input['purchase_price'] : null,
+            $input['id_category'] !== '' ? (int) $input['id_category'] : null
+        );
+        if ($createdId === false) {
+            $this->failEquipmentForm('equipment:create', '/equipments/create', $input, [
+                'form' => 'L’équipement n’a pas pu être enregistré. Vérifiez la catégorie et réessayez.',
+            ]);
             return;
         }
 
+        $_SESSION['flash_success'] = 'L’équipement a été créé.';
         $this->app->redirect('/equipments');
     }
 
@@ -242,45 +238,98 @@ class EquipmentController
             return;
         }
 
+        $formState = $this->consumeFormState('equipment:edit:' . $id);
         render_page('equipment/edit.php', [
             'title' => 'Modifier un équipement',
             'pageHeading' => 'Modifier un équipement',
             'currentUser' => current_user(),
             'equipment' => $equipment,
             'categories' => (new CategoryModel($this->db))->getAll(),
+            'oldInput' => $formState['data'],
+            'errors' => $formState['errors'],
         ]);
     }
 
     public function update(int $id): void
     {
-        $name = \is_string($_POST['name'] ?? null) ? trim($_POST['name']) : '';
-        $rawCategory = $_POST['id_category'] ?? '';
-        $categoryId = $rawCategory === ''
-            ? null
-            : (\is_scalar($rawCategory) ? filter_var((string) $rawCategory, FILTER_VALIDATE_INT) : false);
-        $purchaseDate = \is_string($_POST['purchase_date'] ?? null) ? trim($_POST['purchase_date']) : '';
-        $rawPrice = $_POST['purchase_price'] ?? '';
-        $price = $rawPrice === '' ? null : (is_scalar($rawPrice) && is_numeric((string) $rawPrice) ? (float) $rawPrice : false);
+        $input = $this->equipmentFormInput();
+        $errors = $this->validateEquipmentInput($input);
+        if ($errors !== []) {
+            $this->failEquipmentForm('equipment:edit:' . $id, '/equipments/' . $id . '/edit', $input, $errors);
+            return;
+        }
 
-        $date = $purchaseDate === '' ? null : \DateTimeImmutable::createFromFormat('!Y-m-d', $purchaseDate);
-        if ($name === '' || strlen($name) > 200 ||
-            ($categoryId !== null && ($categoryId === false || $categoryId < 1)) ||
-            ($purchaseDate !== '' && ($date === false || $date->format('Y-m-d') !== $purchaseDate)) ||
-            $price === false || ($price !== null && $price < 0) ||
-            !(new EquipmentModel($this->db))->update(
-                $id,
-                $name,
-                $purchaseDate !== '' ? $purchaseDate : null,
-                $price,
-                $categoryId
-            )) {
-            $_SESSION['flash_error'] = 'Vérifiez les informations de l’équipement.';
-            $this->app->redirect('/equipments/' . $id . '/edit');
+        $updated = (new EquipmentModel($this->db))->update(
+            $id,
+            $input['name'],
+            $input['purchase_date'] !== '' ? $input['purchase_date'] : null,
+            $input['purchase_price'] !== '' ? (float) $input['purchase_price'] : null,
+            $input['id_category'] !== '' ? (int) $input['id_category'] : null
+        );
+        if (!$updated) {
+            $this->failEquipmentForm('equipment:edit:' . $id, '/equipments/' . $id . '/edit', $input, [
+                'form' => 'L’équipement n’a pas pu être mis à jour. Vérifiez la catégorie et réessayez.',
+            ]);
             return;
         }
 
         $_SESSION['flash_success'] = 'L’équipement a été mis à jour.';
         $this->app->redirect('/equipments/' . $id);
+    }
+
+    private function equipmentFormInput(): array
+    {
+        return [
+            'name' => \is_string($_POST['name'] ?? null) ? trim($_POST['name']) : '',
+            'id_category' => \is_string($_POST['id_category'] ?? null) ? trim($_POST['id_category']) : '',
+            'purchase_date' => \is_string($_POST['purchase_date'] ?? null) ? trim($_POST['purchase_date']) : '',
+            'purchase_price' => \is_string($_POST['purchase_price'] ?? null) ? trim($_POST['purchase_price']) : '',
+        ];
+    }
+
+    private function validateEquipmentInput(array $input): array
+    {
+        $errors = [];
+        if ($input['name'] === '') {
+            $errors['name'] = 'Le nom de l’équipement est obligatoire.';
+        } elseif (strlen($input['name']) > 200) {
+            $errors['name'] = 'Le nom ne peut pas dépasser 200 caractères.';
+        }
+
+        if ($input['id_category'] !== '') {
+            $categoryId = filter_var($input['id_category'], FILTER_VALIDATE_INT);
+            if ($categoryId === false || $categoryId < 1 ||
+                (new CategoryModel($this->db))->getById($categoryId) === null) {
+                $errors['id_category'] = 'Choisissez une catégorie existante.';
+            }
+        }
+
+        if ($input['purchase_date'] !== '') {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $input['purchase_date']);
+            if ($date === false || $date->format('Y-m-d') !== $input['purchase_date']) {
+                $errors['purchase_date'] = 'Saisissez une date d’achat valide.';
+            }
+        }
+
+        if ($input['purchase_price'] !== '' &&
+            (!is_numeric($input['purchase_price']) || (float) $input['purchase_price'] < 0)) {
+            $errors['purchase_price'] = 'Le prix doit être un nombre positif ou nul.';
+        }
+        return $errors;
+    }
+
+    private function failEquipmentForm(string $key, string $url, array $input, array $errors): void
+    {
+        $_SESSION['equipment_form_state'][$key] = ['data' => $input, 'errors' => $errors];
+        $_SESSION['flash_error'] = $errors['form'] ?? 'Vérifiez les champs signalés.';
+        $this->app->redirect($url);
+    }
+
+    private function consumeFormState(string $key): array
+    {
+        $state = $_SESSION['equipment_form_state'][$key] ?? ['data' => [], 'errors' => []];
+        unset($_SESSION['equipment_form_state'][$key]);
+        return $state;
     }
 
     public function units(int $id): void
