@@ -325,4 +325,22 @@ class LoanRequestModel
         );
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    public function countRequestedOnDate(string $date): int
+    {
+        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($day === false || $day->format('Y-m-d') !== $date) {
+            throw new \InvalidArgumentException('Date de demande invalide.');
+        }
+
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST . "
+             WHERE requested_at >= :start_at AND requested_at < :end_at"
+        );
+        $stmt->execute([
+            ':start_at' => $day->format('Y-m-d H:i:s'),
+            ':end_at' => $day->modify('+1 day')->format('Y-m-d H:i:s'),
+        ]);
+        return (int) $stmt->fetchColumn();
+    }
 }
