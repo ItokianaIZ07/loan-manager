@@ -180,6 +180,8 @@ class RequestController
         $request['requested_at'] = date('d/m/Y H:i', strtotime($request['requested_at']));
         $request['items'] = $model->getItemsByRequestId($id);
         $request['loan_id'] = ($loan = (new LoanModel($this->db))->getByRequestId($id)) ? (int) $loan['id'] : null;
+        $decisionForm = $_SESSION['request_decision_form'][$id] ?? ['reason' => '', 'error' => null];
+        unset($_SESSION['request_decision_form'][$id]);
 
         render_page('requests/show.php', [
             'title' => 'Demande #' . $id,
@@ -187,6 +189,8 @@ class RequestController
             'currentUser' => $user,
             'request' => $request,
             'isAdmin' => ($user['role_label'] ?? '') === 'ADMINISTRATEUR',
+            'rejectionReason' => $decisionForm['reason'],
+            'rejectionError' => $decisionForm['error'],
         ]);
     }
 
@@ -242,8 +246,18 @@ class RequestController
             $reasonValue = $_POST['rejection_reason'] ?? null;
             $reason = \is_string($reasonValue) ? trim($reasonValue) : '';
             $rejectedStatus = (new RequestStatusModel($this->db))->getByName('REFUSEE');
-            if (!$rejectedStatus || \strlen($reason) > 1000 ||
-                !$requestModel->reject($id, (int) $rejectedStatus['id'], $reason)) {
+            if ($reason === '' || \strlen($reason) > 1000) {
+                $_SESSION['request_decision_form'][$id] = [
+                    'reason' => $reason,
+                    'error' => $reason === ''
+                        ? 'Le motif du refus est obligatoire.'
+                        : 'Le motif ne peut pas dépasser 1 000 caractères.',
+                ];
+                $_SESSION['flash_error'] = 'Vérifiez le motif du refus.';
+                $this->app->redirect('/requests/' . $id);
+                return;
+            }
+            if (!$rejectedStatus || !$requestModel->reject($id, (int) $rejectedStatus['id'], $reason)) {
                 $this->fail('/requests/manage', 'Indiquez un motif de refus et vérifiez que la demande est toujours en attente.');
                 return;
             }

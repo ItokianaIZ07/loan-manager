@@ -82,6 +82,17 @@ class ManagementController
             return;
         }
 
+        $stateKey = $this->formStateKey($entity, $id);
+        $state = $_SESSION['management_form_state'][$stateKey] ?? ['data' => [], 'errors' => []];
+        unset($_SESSION['management_form_state'][$stateKey]);
+        foreach ($data['fields'] as &$field) {
+            if (!$field['readonly'] && array_key_exists($field['name'], $state['data'])) {
+                $field['value'] = $state['data'][$field['name']];
+            }
+            $field['error'] = $state['errors'][$field['name']] ?? null;
+        }
+        unset($field);
+
         render_page('management/edit.php', [
             'title' => 'Modifier ' . self::ENTITIES[$entity][0],
             'pageHeading' => 'Modifier ' . self::ENTITIES[$entity][0],
@@ -92,6 +103,7 @@ class ManagementController
             'recordLabel' => $data['label'],
             'fields' => $data['fields'],
             'notice' => $data['notice'] ?? null,
+            'formError' => $state['errors']['form'] ?? null,
         ], 'layouts/admin.php');
     }
 
@@ -99,6 +111,18 @@ class ManagementController
     {
         if ($id < 1 || !isset(self::ENTITIES[$entity])) {
             $this->notFound();
+            return;
+        }
+
+        $editData = $this->getEditData($entity, $id);
+        if ($editData === null) {
+            $this->notFound();
+            return;
+        }
+        $input = $this->submittedFields($editData['fields']);
+        $errors = $this->validateEditInput($entity, $input);
+        if ($errors !== []) {
+            $this->saveEditFailure($entity, $id, $input, $errors);
             return;
         }
 
@@ -117,8 +141,9 @@ class ManagementController
         };
 
         if (!$success) {
-            $_SESSION['flash_error'] = 'La modification est invalide ou incompatible avec l’historique du stock.';
-            $this->app->redirect('/management/' . $entity . '/' . $id . '/edit');
+            $this->saveEditFailure($entity, $id, $input, [
+                'form' => 'La modification est invalide ou incompatible avec l’historique du stock.',
+            ]);
             return;
         }
 
@@ -528,6 +553,172 @@ class ManagementController
     {
         $date = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $value);
         return $date ? $date->format('Y-m-d\TH:i') : '';
+    }
+
+    private function formStateKey(string $entity, int $id): string
+    {
+        return $entity . ':' . $id;
+    }
+
+    private function submittedFields(array $fields): array
+    {
+        $input = [];
+        foreach ($fields as $field) {
+            if ($field['type'] === 'display' || $field['readonly']) {
+                continue;
+            }
+            $value = $_POST[$field['name']] ?? null;
+            if (is_scalar($value)) {
+                $input[$field['name']] = trim((string) $value);
+            }
+        }
+        return $input;
+    }
+
+    private function validateEditInput(string $entity, array $input): array
+    {
+        $errors = [];
+        $value = static fn(string $name): string => $input[$name] ?? '';
+
+        switch ($entity) {
+            case 'category':
+                if ($value('name') === '' || strlen($value('name')) > 100) {
+                    $errors['name'] = 'Le nom est obligatoire (100 caractères maximum).';
+                }
+                break;
+            case 'department':
+                if ($value('name') === '' || strlen($value('name')) > 100) {
+                    $errors['name'] = 'Le nom est obligatoire (100 caractères maximum).';
+                }
+                if (strlen($value('description')) > 2000) {
+                    $errors['description'] = 'La description ne peut pas dépasser 2 000 caractères.';
+                }
+                break;
+            case 'equipment':
+                if ($value('name') === '' || strlen($value('name')) > 200) {
+                    $errors['name'] = 'Le nom est obligatoire (200 caractères maximum).';
+                }
+                $categoryId = filter_var($value('id_category'), FILTER_VALIDATE_INT);
+                if ($value('id_category') !== '' &&
+                    ($categoryId === false || $categoryId < 1 ||
+                        (new CategoryModel($this->db))->getById($categoryId) === null)) {
+                    $errors['id_category'] = 'Choisissez une catégorie existante.';
+                }
+                if ($value('purchase_date') !== '' && !$this->isDate($value('purchase_date'))) {
+                    $errors['purchase_date'] = 'Saisissez une date valide.';
+                }
+                if ($value('purchase_price') !== '' &&
+                    (!is_numeric($value('purchase_price')) || (float) $value('purchase_price') < 0)) {
+                    $errors['purchase_price'] = 'Le prix doit être un nombre positif ou nul.';
+                }
+                break;
+            case 'equipment-unit':
+                $condition = $value('condition');
+                $status = $value('status');
+                $allowed = [
+                    'NEUF' => ['DISPONIBLE', 'MAINTENANCE', 'RETIRE'],
+                    'BON' => ['DISPONIBLE', 'MAINTENANCE', 'RETIRE'],
+                    'ENDOMMAGE' => ['MAINTENANCE', 'RETIRE'],
+                    'HORS_SERVICE' => ['RETIRE'],
+                ];
+                if (!isset($allowed[$condition])) {
+                    $errors['condition'] = 'Choisissez un état valide.';
+                } elseif (!in_array($status, $allowed[$condition], true)) {
+                    $errors['status'] = 'Ce statut n’est pas compatible avec l’état choisi.';
+                }
+                break;
+            case 'loan-request':
+                $statusId = filter_var($value('status_id'), FILTER_VALIDATE_INT);
+                $statuses = (new RequestStatusModel($this->db))->getAll();
+                $statusNames = [];
+                foreach ($statuses as $status) {
+                    $statusNames[(int) $status['id']] = (string) $status['name'];
+                }
+                if ($statusId === false || !isset($statusNames[$statusId])) {
+                    $errors['status_id'] = 'Choisissez un statut existant.';
+                }
+                if ($value('reason') === '' || strlen($value('reason')) > 2000) {
+                    $errors['reason'] = 'Le motif est obligatoire (2 000 caractères maximum).';
+                }
+                if (!$this->isDate($value('desired_borrow_date'))) {
+                    $errors['desired_borrow_date'] = 'Saisissez une date valide.';
+                }
+                if (!$this->isDate($value('expected_return_date'))) {
+                    $errors['expected_return_date'] = 'Saisissez une date valide.';
+                } elseif ($this->isDate($value('desired_borrow_date')) &&
+                    $value('expected_return_date') <= $value('desired_borrow_date')) {
+                    $errors['expected_return_date'] = 'La date de retour doit être après la date souhaitée.';
+                }
+                if (strlen($value('rejection_reason')) > 1000) {
+                    $errors['rejection_reason'] = 'Le motif du refus ne peut pas dépasser 1 000 caractères.';
+                } elseif ($statusId !== false && ($statusNames[$statusId] ?? '') === 'REFUSEE' &&
+                    $value('rejection_reason') === '') {
+                    $errors['rejection_reason'] = 'Un motif est requis pour refuser une demande.';
+                }
+                break;
+            case 'loan-request-item':
+                $equipmentId = filter_var($value('id_equipment'), FILTER_VALIDATE_INT);
+                if ($equipmentId === false || $equipmentId < 1) {
+                    $errors['id_equipment'] = 'Choisissez un équipement valide.';
+                }
+                $quantity = filter_var($value('quantity'), FILTER_VALIDATE_INT);
+                if ($quantity === false || $quantity < 1) {
+                    $errors['quantity'] = 'La quantité doit être un entier supérieur à zéro.';
+                }
+                break;
+            case 'loan':
+                $borrowedAt = $this->parseLocalDateTime($value('borrowed_at'));
+                $dueAt = $this->parseLocalDateTime($value('due_at'));
+                if ($borrowedAt === null) {
+                    $errors['borrowed_at'] = 'Saisissez une date et heure valides.';
+                } elseif (new \DateTimeImmutable($borrowedAt) > new \DateTimeImmutable()) {
+                    $errors['borrowed_at'] = 'La date de remise ne peut pas être dans le futur.';
+                }
+                if ($dueAt === null) {
+                    $errors['due_at'] = 'Saisissez une date et heure valides.';
+                } elseif ($borrowedAt !== null && $dueAt <= $borrowedAt) {
+                    $errors['due_at'] = 'Le retour prévu doit être après la remise.';
+                }
+                break;
+            case 'loan-item':
+                $unitId = filter_var($value('id_equipment_unit'), FILTER_VALIDATE_INT);
+                if ($unitId === false || $unitId < 1) {
+                    $errors['id_equipment_unit'] = 'Choisissez un exemplaire valide.';
+                }
+                if (strlen($value('notes')) > 1000) {
+                    $errors['notes'] = 'Les notes ne peuvent pas dépasser 1 000 caractères.';
+                }
+                break;
+            case 'return-record':
+                $returnedAt = $this->parseLocalDateTime($value('returned_at'));
+                if ($returnedAt === null) {
+                    $errors['returned_at'] = 'Saisissez une date et heure valides.';
+                } elseif (new \DateTimeImmutable($returnedAt) > new \DateTimeImmutable()) {
+                    $errors['returned_at'] = 'La date du retour ne peut pas être dans le futur.';
+                }
+                if (strlen($value('general_notes')) > 2000) {
+                    $errors['general_notes'] = 'Les notes ne peuvent pas dépasser 2 000 caractères.';
+                }
+                break;
+            case 'return-item':
+                if (!in_array($value('condition_on_return'), EquipmentUnitModel::CONDITIONS, true)) {
+                    $errors['condition_on_return'] = 'Choisissez un état valide.';
+                }
+                if (strlen($value('notes')) > 1000) {
+                    $errors['notes'] = 'Les notes ne peuvent pas dépasser 1 000 caractères.';
+                }
+                break;
+        }
+        return $errors;
+    }
+
+    private function saveEditFailure(string $entity, int $id, array $input, array $errors): void
+    {
+        $_SESSION['management_form_state'][$this->formStateKey($entity, $id)] = [
+            'data' => $input,
+            'errors' => $errors,
+        ];
+        $this->app->redirect('/management/' . $entity . '/' . $id . '/edit');
     }
 
     private function notFound(): void
