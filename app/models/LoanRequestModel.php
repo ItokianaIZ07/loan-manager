@@ -326,30 +326,28 @@ class LoanRequestModel
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function countRequestedOnDate(string $date): int
-    {
-        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-        if ($day === false || $day->format('Y-m-d') !== $date) {
-            throw new \InvalidArgumentException('Date de demande invalide.');
-        }
-
-        return $this->countRequestedBetween($day, $day->modify('+1 day'));
-    }
-
-    public function countRequestedBetween(\DateTimeImmutable $start, \DateTimeImmutable $end): int
+    public function getDailyRequestCounts(\DateTimeImmutable $start, \DateTimeImmutable $end): array
     {
         if ($end <= $start) {
             throw new \InvalidArgumentException('La fin de période doit suivre son début.');
         }
 
         $stmt = $this->db->prepare(
-            "SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST . "
-             WHERE requested_at >= :start_at AND requested_at < :end_at"
+            "SELECT date(requested_at) AS request_date, COUNT(*) AS total
+             FROM " . TableNames::LOAN_REQUEST . "
+             WHERE requested_at >= :start_at AND requested_at < :end_at
+             GROUP BY date(requested_at)
+             ORDER BY request_date ASC"
         );
         $stmt->execute([
             ':start_at' => $start->format('Y-m-d H:i:s'),
             ':end_at' => $end->format('Y-m-d H:i:s'),
         ]);
-        return (int) $stmt->fetchColumn();
+
+        $counts = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $counts[(string) $row['request_date']] = (int) $row['total'];
+        }
+        return $counts;
     }
 }
