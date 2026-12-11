@@ -91,6 +91,17 @@
 
   /* ---------- Confirmation avant envoi (data-confirm) ---------- */
   var pendingForm = null, pendingSubmitter = null;
+  function lockSubmit(form, button) {
+    if (form.__submitting) return false;
+    form.__submitting = true;
+    if (button) {
+      button.__originalHtml = button.innerHTML;
+      button.__originalDisabled = button.disabled;
+      button.textContent = button.getAttribute("data-loading-label") || "Traitement en cours…";
+      button.disabled = true;
+    }
+    return true;
+  }
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (form.__confirmed || !form.hasAttribute("data-confirm") || !confirmDialog) return;
@@ -113,7 +124,10 @@
         var h = document.createElement("input");
         h.type = "hidden"; h.name = pendingSubmitter.name; h.value = pendingSubmitter.value; f.appendChild(h);
       }
-      f.__confirmed = true; confirmDialog.close(); f.submit();
+      f.__confirmed = true;
+      lockSubmit(f, pendingSubmitter || f.querySelector("button[type=submit], button:not([type])"));
+      confirmDialog.close();
+      f.submit();
     });
     confirmDialog.addEventListener("close", function () { pendingForm = null; pendingSubmitter = null; });
   }
@@ -122,15 +136,10 @@
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (e.defaultPrevented || form.hasAttribute("data-live-filter") || form.hasAttribute("data-no-loading")) return;
-    if (form.hasAttribute("data-disable-on-submit")) {
-      if (form.__submitting) { e.preventDefault(); return; }
-      form.__submitting = true;
-      var submitButton = e.submitter || form.querySelector("button[type=submit], button:not([type])");
-      if (submitButton) {
-        submitButton.__originalHtml = submitButton.innerHTML;
-        submitButton.__originalDisabled = submitButton.disabled;
-        submitButton.textContent = submitButton.getAttribute("data-loading-label") || "Envoi en cours…";
-        submitButton.disabled = true;
+    if (form.method.toLowerCase() === "post") {
+      if (!lockSubmit(form, e.submitter || form.querySelector("button[type=submit], button:not([type])"))) {
+        e.preventDefault();
+        return;
       }
     }
     var btn = e.submitter || form.querySelector("button[type=submit], button:not([type])");
@@ -138,7 +147,7 @@
   });
   window.addEventListener("pageshow", function () {
     $$(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); });
-    $$("form[data-disable-on-submit]").forEach(function (form) {
+    $$("form[method=post]").forEach(function (form) {
       form.__submitting = false;
       var btn = form.querySelector("button[type=submit], button:not([type])");
       if (btn && btn.__originalHtml !== undefined) {
