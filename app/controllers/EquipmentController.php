@@ -322,4 +322,16 @@ class EquipmentController
         $_SESSION['flash_success'] = 'L’équipement a été restauré.';
         $this->app->redirect('/equipments/' . $id);
     }
+
+    public function deletePermanently(int $id): void
+    {
+        if (!(new EquipmentModel($this->db))->deletePermanently($id)) {
+            $_SESSION['flash_error'] = 'Suppression impossible : archivez d’abord l’équipement et vérifiez qu’aucun exemplaire ou historique ne lui est rattaché.';
+            $this->app->redirect('/equipments/' . $id);
+            return;
+        }
+
+        $_SESSION['flash_success'] = 'L’équipement archivé a été supprimé définitivement.';
+        $this->app->redirect('/equipments');
+    }
 }

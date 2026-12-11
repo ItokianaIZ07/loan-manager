@@ -186,6 +186,11 @@ $router->group('', function (Router $router) use ($app) {
             AuthGuard::requireStaff($db);
             (new EquipmentController($app, $db))->restore((int) $id);
         });
+
+        $router->post('/@id:[0-9]+/delete-permanently', function (string $id) use ($app, $db) {
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new EquipmentController($app, $db))->deletePermanently((int) $id);
+        });
     });
 
     // // Inventaire global de tous les exemplaires (menu admin)

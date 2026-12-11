@@ -39,6 +39,11 @@ $state = $availQty === 0 ? 'empty' : ($availQty === 1 || $ratio <= 25 ? 'low' : 
             <a class="btn btn-secondary" href="/equipments/<?= $equipmentId ?>/edit"><?= ui_icon('edit') ?> Modifier</a>
             <?php if ($archived): ?>
                 <form method="post" action="/equipments/<?= $equipmentId ?>/restore"><button class="btn btn-outline-success" type="submit">Restaurer</button></form>
+                <?php if ($isAdmin): ?>
+                    <form method="post" action="/equipments/<?= $equipmentId ?>/delete-permanently" data-confirm="Cette suppression est définitive. Elle sera refusée si des exemplaires ou un historique de demande ou de prêt sont encore liés." data-confirm-title="Supprimer définitivement « <?= e($name) ?> » ?" data-confirm-button="Supprimer définitivement" data-confirm-tone="danger">
+                        <button class="btn btn-outline-danger" type="submit"><?= ui_icon('x') ?> Supprimer définitivement</button>
+                    </form>
+                <?php endif; ?>
             <?php else: ?>
                 <form method="post" action="/equipments/<?= $equipmentId ?>/archive" data-confirm="Cet équipement n'apparaîtra plus dans le catalogue. Vous pourrez le restaurer à tout moment." data-confirm-title="Archiver « <?= e($name) ?> » ?" data-confirm-button="Archiver" data-confirm-tone="danger">
                     <button class="btn btn-outline-danger" type="submit"><?= ui_icon('archive') ?> Archiver</button>
