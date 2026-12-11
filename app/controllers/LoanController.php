@@ -5,8 +5,8 @@ namespace App\Controllers;
 
 use app\models\LoanItemModel;
 use app\models\LoanModel;
-use app\services\Access;
-use app\services\Format;
+use app\models\LoanStatusModel;
+use app\models\EquipmentModel;
 use flight\Engine;
 use PDO;
 
@@ -25,7 +25,50 @@ class LoanController
     {
         $isAdmin = ($user['role_label'] ?? '') === 'ADMINISTRATEUR';
         $model = new LoanModel($this->db);
-        $loans = $model->searchPaginated($isAdmin ? null : (int) $user['id'], null, null, 1, 100)['items'];
+        $loanStatuses = (new LoanStatusModel($this->db))->getAll();
+        $equipmentOptions = (new EquipmentModel($this->db))->getFilterOptions();
+
+        $rawStatus = $_GET['status'] ?? '';
+        $statusId = \is_scalar($rawStatus) && ctype_digit((string) $rawStatus)
+            ? (int) $rawStatus
+            : null;
+        if ($statusId !== null && !\in_array($statusId, array_column($loanStatuses, 'id'), false)) {
+            $statusId = null;
+        }
+
+        $rawEquipment = $_GET['equipment'] ?? '';
+        $equipmentId = \is_scalar($rawEquipment) && ctype_digit((string) $rawEquipment)
+            ? (int) $rawEquipment
+            : null;
+        if ($equipmentId !== null && !\in_array($equipmentId, array_column($equipmentOptions, 'id'), false)) {
+            $equipmentId = null;
+        }
+
+        $search = \is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
+        $dateFrom = \is_string($_GET['from'] ?? null) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $_GET['from']) : false;
+        $dateTo = \is_string($_GET['to'] ?? null) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $_GET['to']) : false;
+        $dateFrom = $dateFrom !== false && $dateFrom->format('Y-m-d') === ($_GET['from'] ?? null) ? $_GET['from'] : null;
+        $dateTo = $dateTo !== false && $dateTo->format('Y-m-d') === ($_GET['to'] ?? null) ? $_GET['to'] : null;
+        $sortBy = \is_string($_GET['sort'] ?? null) ? $_GET['sort'] : 'created_at';
+        $sortDir = \is_string($_GET['dir'] ?? null) ? strtoupper($_GET['dir']) : 'DESC';
+        $page = \is_string($_GET['page'] ?? null) && ctype_digit($_GET['page'])
+            ? max(1, (int) $_GET['page'])
+            : 1;
+        $perPage = 10;
+
+        $pagination = $model->searchPaginated(
+            $isAdmin ? null : (int) $user['id'],
+            $equipmentId,
+            $statusId,
+            $page,
+            $perPage,
+            $search,
+            $dateFrom,
+            $dateTo,
+            $sortBy,
+            $sortDir
+        );
+        $loans = $pagination['items'];
 
         foreach ($loans as &$loan) {
             $items = (new LoanItemModel($this->db))->getByLoanId((int) $loan['id']);
@@ -46,6 +89,20 @@ class LoanController
             'currentUser' => $user,
             'loans' => $loans,
             'isAdmin' => $isAdmin,
+            'page' => $pagination['page'],
+            'totalPages' => $pagination['total_pages'],
+            'total' => $pagination['total'],
+            'filters' => [
+                'search' => $search,
+                'status' => $statusId === null ? '' : (string) $statusId,
+                'equipment' => $equipmentId === null ? '' : (string) $equipmentId,
+                'from' => $dateFrom ?? '',
+                'to' => $dateTo ?? '',
+                'sort' => $sortBy,
+                'dir' => $sortDir === 'ASC' ? 'ASC' : 'DESC',
+            ],
+            'loanStatuses' => $loanStatuses,
+            'equipmentOptions' => $equipmentOptions,
         ], $isAdmin ? 'layouts/admin.php' : 'layouts/app.php');
     }
 

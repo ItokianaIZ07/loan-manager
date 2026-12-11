@@ -27,7 +27,49 @@ class RequestController
     {
         $isAdmin = ($user['role_label'] ?? '') === 'ADMINISTRATEUR';
         $model = new LoanRequestModel($this->db);
-        $requests = $model->searchPaginated($isAdmin ? null : (int) $user['id'], null, 1, 100)['items'];
+        $statusModel = new RequestStatusModel($this->db);
+        $requestStatuses = $statusModel->getAll();
+        $equipmentOptions = (new EquipmentModel($this->db))->getFilterOptions();
+
+        $rawStatus = $_GET['status'] ?? '';
+        $statusId = \is_scalar($rawStatus) && ctype_digit((string) $rawStatus)
+            ? (int) $rawStatus
+            : null;
+        if ($statusId !== null && !\in_array($statusId, array_column($requestStatuses, 'id'), false)) {
+            $statusId = null;
+        }
+
+        $rawEquipment = $_GET['equipment'] ?? '';
+        $equipmentId = \is_scalar($rawEquipment) && ctype_digit((string) $rawEquipment)
+            ? (int) $rawEquipment
+            : null;
+        if ($equipmentId !== null && !\in_array($equipmentId, array_column($equipmentOptions, 'id'), false)) {
+            $equipmentId = null;
+        }
+
+        $search = \is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
+        $dateFrom = \is_string($_GET['from'] ?? null) && $this->isDate($_GET['from']) ? $_GET['from'] : null;
+        $dateTo = \is_string($_GET['to'] ?? null) && $this->isDate($_GET['to']) ? $_GET['to'] : null;
+        $sortBy = \is_string($_GET['sort'] ?? null) ? $_GET['sort'] : 'requested_at';
+        $sortDir = \is_string($_GET['dir'] ?? null) ? strtoupper($_GET['dir']) : 'DESC';
+        $page = \is_string($_GET['page'] ?? null) && ctype_digit($_GET['page'])
+            ? max(1, (int) $_GET['page'])
+            : 1;
+        $perPage = 10;
+
+        $pagination = $model->searchPaginated(
+            $isAdmin ? null : (int) $user['id'],
+            $statusId,
+            $page,
+            $perPage,
+            $equipmentId,
+            $search,
+            $dateFrom,
+            $dateTo,
+            $sortBy,
+            $sortDir
+        );
+        $requests = $pagination['items'];
 
         foreach ($requests as &$request) {
             $requestItems = $model->getItemsByRequestId((int) $request['id']);
@@ -47,6 +89,20 @@ class RequestController
             'currentUser' => $user,
             'requests' => $requests,
             'isAdmin' => $isAdmin,
+            'page' => $pagination['page'],
+            'totalPages' => $pagination['total_pages'],
+            'total' => $pagination['total'],
+            'filters' => [
+                'search' => $search,
+                'status' => $statusId === null ? '' : (string) $statusId,
+                'equipment' => $equipmentId === null ? '' : (string) $equipmentId,
+                'from' => $dateFrom ?? '',
+                'to' => $dateTo ?? '',
+                'sort' => $sortBy,
+                'dir' => $sortDir === 'ASC' ? 'ASC' : 'DESC',
+            ],
+            'requestStatuses' => $requestStatuses,
+            'equipmentOptions' => $equipmentOptions,
         ]);
     }
 
