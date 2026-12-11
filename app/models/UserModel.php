@@ -37,7 +37,8 @@ class UserModel
         ?string $phone = null,
         ?string $studentNumber = null,
         ?int $idRole = null,
-        ?int $idDepartment = null
+        ?int $idDepartment = null,
+        bool $active = true
     ): int|false {
         if ($this->existsByUsername($username) || $this->existsByEmail($email)) {
             return false;
@@ -61,9 +62,9 @@ class UserModel
         try {
             $stmt = $this->db->prepare(
                 "INSERT INTO " . TableNames::USER . "
-                    (username, email, password, first_name, last_name, phone, student_number, id_role, id_department)
+                    (username, email, password, first_name, last_name, phone, student_number, id_role, id_department, is_active)
                  VALUES
-                    (:username, :email, :password, :first_name, :last_name, :phone, :student_number, :id_role, :id_department)"
+                    (:username, :email, :password, :first_name, :last_name, :phone, :student_number, :id_role, :id_department, :is_active)"
             );
             $stmt->execute([
                 ':username'       => trim($username),
@@ -75,6 +76,7 @@ class UserModel
                 ':student_number' => ($studentNumber !== null && trim($studentNumber) !== '') ? trim($studentNumber) : null,
                 ':id_role'        => $idRole,
                 ':id_department'  => $idDepartment,
+                ':is_active'      => $active ? 1 : 0,
             ]);
             return (int) $this->db->lastInsertId();
         } catch (PDOException $e) {
@@ -177,6 +179,54 @@ class UserModel
                 ':id_department'  => $idDepartment,
                 ':id'             => $userId,
             ]);
+        } catch (PDOException $e) {
+            return false;
+        }
+    }
+
+    public function updateAccount(
+        int $userId,
+        string $username,
+        string $email,
+        string $firstName,
+        string $lastName,
+        ?string $phone,
+        ?string $studentNumber,
+        int $roleId,
+        ?int $departmentId,
+        bool $active
+    ): bool {
+        if ($userId < 1 ||
+            $this->existsForAnotherUser('username', $username, $userId) ||
+            $this->existsForAnotherUser('email', $email, $userId) ||
+            ($studentNumber !== null && $studentNumber !== '' &&
+                $this->existsForAnotherUser('student_number', $studentNumber, $userId))) {
+            return false;
+        }
+
+        try {
+            $stmt = $this->db->prepare(
+                "UPDATE " . TableNames::USER . "
+                 SET username = :username, email = :email, first_name = :first_name,
+                     last_name = :last_name, phone = :phone, student_number = :student_number,
+                     id_role = :id_role, id_department = :id_department, is_active = :is_active
+                 WHERE id = :id"
+            );
+            $stmt->execute([
+                ':username' => trim($username),
+                ':email' => trim($email),
+                ':first_name' => trim($firstName),
+                ':last_name' => trim($lastName),
+                ':phone' => ($phone !== null && trim($phone) !== '') ? trim($phone) : null,
+                ':student_number' => ($studentNumber !== null && trim($studentNumber) !== '')
+                    ? trim($studentNumber)
+                    : null,
+                ':id_role' => $roleId,
+                ':id_department' => $departmentId,
+                ':is_active' => $active ? 1 : 0,
+                ':id' => $userId,
+            ]);
+            return $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             return false;
         }
@@ -357,7 +407,7 @@ class UserModel
         string $value,
         int $userId
     ): bool {
-        $allowedColumns = ['email', 'student_number'];
+        $allowedColumns = ['username', 'email', 'student_number'];
 
         if (!in_array($column, $allowedColumns, true)) {
             return false;
