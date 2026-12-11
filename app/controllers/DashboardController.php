@@ -68,10 +68,36 @@ class DashboardController
     /** Dashboard du responsable matériel / administrateur. */
     public function admin(): void
     {
+        $rawPeriod = $_GET['period'] ?? 'today';
+        if (!\is_string($rawPeriod) || !\in_array($rawPeriod, ['today', '7d', '30d'], true)) {
+            $_SESSION['flash_error'] = 'La période sélectionnée est invalide.';
+            $this->app->redirect('/dashboard');
+            return;
+        }
+
+        $today = new \DateTimeImmutable('today');
+        $daysBack = ['today' => 0, '7d' => 6, '30d' => 29][$rawPeriod];
+        $periodStart = $today->modify('-' . $daysBack . ' days');
+        $periodEnd = $today->modify('+1 day');
+
         $equipmentModel = new EquipmentModel($this->db);
         $requestModel = new LoanRequestModel($this->db);
         $itemModel = new LoanRequestItemModel($this->db);
         $loanModel = new LoanModel($this->db);
+
+        $requestCountsByDate = $requestModel->getDailyRequestCounts($periodStart, $periodEnd);
+        $dailyRequests = [];
+        $requestsInPeriod = 0;
+        for ($date = $periodStart; $date < $periodEnd; $date = $date->modify('+1 day')) {
+            $dateKey = $date->format('Y-m-d');
+            $total = $requestCountsByDate[$dateKey] ?? 0;
+            $dailyRequests[] = [
+                'date' => $dateKey,
+                'label' => $date->format('d/m'),
+                'total' => $total,
+            ];
+            $requestsInPeriod += $total;
+        }
 
         $pendingId = $this->requestStatusId(StatusLabels::REQUEST_PENDING);
         $activeId = $this->loanStatusId(StatusLabels::LOAN_ACTIVE);
@@ -81,6 +107,7 @@ class DashboardController
         $stats = [
             'equipment'    => (int) ($eq['total_equipments'] ?? 0) - (int) ($eq['archived_equipments'] ?? 0),
             'available'    => (int) ($eq['total_available_units'] ?? 0),
+            'requests_in_period' => $requestsInPeriod,
             'pending'      => $pendingId !== null
                 ? $requestModel->searchPaginated(statusId: $pendingId, page: 1, perPage: 1)['total']
                 : 0,
@@ -113,6 +140,8 @@ class DashboardController
             'currentUser' => current_user(),
             'stats'       => $stats,
             'requests'    => $requests,
+            'period'      => $rawPeriod,
+            'dailyRequests' => $dailyRequests,
         ]);
     }
 
