@@ -9,6 +9,7 @@ $late = (int) ($stats['late_loans'] ?? 0);
 $cards = [
     ['Équipements',        (int) ($stats['equipment'] ?? 0),    'box',          'blue',   'Modèles au catalogue',     '/equipments'],
     ['Disponibles',        (int) ($stats['available'] ?? 0),    'check-circle', 'green',  'Prêts à être empruntés',   '/equipments?available=1'],
+    ['Demandes du jour',   (int) ($stats['today_requests'] ?? 0), 'calendar',    'blue',   'Déposées aujourd’hui',     '/requests'],
     ['Demandes en attente', (int) ($stats['pending'] ?? 0),     'clipboard',    'orange', 'En attente de décision',   '/requests/manage'],
     ['Emprunts actifs',    (int) ($stats['active_loans'] ?? 0), 'repeat',       'purple', $late > 0 ? $late . ' en retard' : 'Prêts en cours', '/loans'],
 ];
