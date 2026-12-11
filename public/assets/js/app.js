@@ -71,6 +71,11 @@
   /* ---------- Modales (dialog natif) ---------- */
   var confirmDialog = $("#confirm-dialog");
   function openDialog(d) { if (d && typeof d.showModal === "function" && !d.open) d.showModal(); }
+  $$("dialog[data-open]").forEach(function (dialog) {
+    openDialog(dialog);
+    var first = dialog.querySelector("textarea, input:not([type=hidden])");
+    if (first) first.focus();
+  });
   document.addEventListener("click", function (e) {
     var opener = e.target.closest("[data-modal-open]");
     if (opener) {

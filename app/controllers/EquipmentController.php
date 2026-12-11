@@ -97,12 +97,15 @@ class EquipmentController
         $item['icon'] = $item['icon'] ?? $this->resolveCategoryIcon($item['category_name'] ?? null);
         $item['available_quantity'] = (int) ($item['available_quantity'] ?? 0);
         $item['total_quantity'] = (int) ($item['total_quantity'] ?? 0);
+        $stockForms = $_SESSION['equipment_stock_form_state'][$id] ?? [];
+        unset($_SESSION['equipment_stock_form_state'][$id]);
 
         render_page('equipment/show.php', [
             'title' => $item['name'],
             'pageHeading' => 'Détail équipement',
             'currentUser' => $currentUser,
             'equipment' => $item,
+            'stockForms' => $stockForms,
         ]);
     }
 
@@ -122,17 +125,25 @@ class EquipmentController
         $rawQuantity = $_POST['quantity'] ?? null;
         $quantity = \is_scalar($rawQuantity) ? filter_var($rawQuantity, FILTER_VALIDATE_INT) : false;
         $condition = \is_string($_POST['condition'] ?? null) ? $_POST['condition'] : '';
-        if (!$quantity || $quantity < 1 || $quantity > 1000 ||
+        $input = ['quantity' => \is_scalar($rawQuantity) ? (string) $rawQuantity : '', 'condition' => $condition];
+        if ($quantity === false || $quantity < 1 || $quantity > 1000 ||
             !\in_array($condition, ['NEUF', 'BON'], true)) {
-            $_SESSION['flash_error'] = 'Saisissez une quantité entre 1 et 1000 et un état valide.';
-            $this->app->redirect('/equipments/' . $id);
+            $errors = [];
+            if ($quantity === false || $quantity < 1 || $quantity > 1000) {
+                $errors['quantity'] = 'Saisissez un entier entre 1 et 1000.';
+            }
+            if (!\in_array($condition, ['NEUF', 'BON'], true)) {
+                $errors['condition'] = 'Choisissez un état valide.';
+            }
+            $this->failStockForm($id, 'units', $input, $errors);
             return;
         }
 
         $created = (new EquipmentUnitModel($this->db))->createMany($id, $quantity, $condition);
         if ($created !== $quantity) {
-            $_SESSION['flash_error'] = 'Les exemplaires n’ont pas pu être ajoutés au stock.';
-            $this->app->redirect('/equipments/' . $id);
+            $this->failStockForm($id, 'units', $input, [
+                'form' => 'Les exemplaires n’ont pas pu être ajoutés au stock.',
+            ]);
             return;
         }
 
@@ -152,10 +163,17 @@ class EquipmentController
         $rawTarget = $_POST['target_quantity'] ?? null;
         $target = \is_scalar($rawTarget) ? filter_var((string) $rawTarget, FILTER_VALIDATE_INT) : false;
         $condition = \is_string($_POST['condition'] ?? null) ? $_POST['condition'] : '';
+        $input = ['target_quantity' => \is_scalar($rawTarget) ? (string) $rawTarget : '', 'condition' => $condition];
         if ($target === false || $target < 0 || $target > 10000 ||
             !\in_array($condition, ['NEUF', 'BON'], true)) {
-            $_SESSION['flash_error'] = 'Saisissez un total cible entre 0 et 10000 et un état valide.';
-            $this->app->redirect('/equipments/' . $id);
+            $errors = [];
+            if ($target === false || $target < 0 || $target > 10000) {
+                $errors['target_quantity'] = 'Saisissez un entier entre 0 et 10000.';
+            }
+            if (!\in_array($condition, ['NEUF', 'BON'], true)) {
+                $errors['condition'] = 'Choisissez un état valide.';
+            }
+            $this->failStockForm($id, 'stock', $input, $errors);
             return;
         }
 
@@ -163,17 +181,33 @@ class EquipmentController
         $counts = $unitModel->countByStatus($id);
         $borrowed = (int) ($counts['EMPRUNTE'] ?? 0);
         if ($target < $borrowed) {
-            $_SESSION['flash_error'] = 'Le total cible ne peut pas être inférieur aux exemplaires actuellement empruntés.';
-            $this->app->redirect('/equipments/' . $id);
+            $this->failStockForm($id, 'stock', $input, [
+                'target_quantity' => 'Le total ne peut pas être inférieur aux exemplaires actuellement empruntés.',
+            ]);
             return;
         }
         if (!$unitModel->reconcileStock($id, $target, $condition)) {
-            $_SESSION['flash_error'] = 'Le stock n’a pas été modifié : la réduction dépasse les exemplaires disponibles pouvant être retirés.';
-            $this->app->redirect('/equipments/' . $id);
+            $this->failStockForm($id, 'stock', $input, [
+                'form' => 'Le stock n’a pas été modifié : la réduction dépasse les exemplaires disponibles pouvant être retirés.',
+            ]);
             return;
         }
 
         $_SESSION['flash_success'] = 'Le stock a été ajusté au total cible de ' . $target . ' exemplaire(s).';
+        $this->app->redirect('/equipments/' . $id);
+    }
+
+    private function failStockForm(int $id, string $form, array $input, array $errors): void
+    {
+        $_SESSION['equipment_stock_form_state'][$id][$form] = [
+            'data' => $input,
+            'errors' => $errors,
+        ];
+        if (isset($errors['form'])) {
+            $_SESSION['flash_error'] = $errors['form'];
+        } else {
+            unset($_SESSION['flash_error']);
+        }
         $this->app->redirect('/equipments/' . $id);
     }
 
