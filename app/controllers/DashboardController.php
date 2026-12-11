@@ -85,6 +85,20 @@ class DashboardController
         $itemModel = new LoanRequestItemModel($this->db);
         $loanModel = new LoanModel($this->db);
 
+        $requestCountsByDate = $requestModel->getDailyRequestCounts($periodStart, $periodEnd);
+        $dailyRequests = [];
+        $requestsInPeriod = 0;
+        for ($date = $periodStart; $date < $periodEnd; $date = $date->modify('+1 day')) {
+            $dateKey = $date->format('Y-m-d');
+            $total = $requestCountsByDate[$dateKey] ?? 0;
+            $dailyRequests[] = [
+                'date' => $dateKey,
+                'label' => $date->format('d/m'),
+                'total' => $total,
+            ];
+            $requestsInPeriod += $total;
+        }
+
         $pendingId = $this->requestStatusId(StatusLabels::REQUEST_PENDING);
         $activeId = $this->loanStatusId(StatusLabels::LOAN_ACTIVE);
 
@@ -93,7 +107,7 @@ class DashboardController
         $stats = [
             'equipment'    => (int) ($eq['total_equipments'] ?? 0) - (int) ($eq['archived_equipments'] ?? 0),
             'available'    => (int) ($eq['total_available_units'] ?? 0),
-            'requests_in_period' => $requestModel->countRequestedBetween($periodStart, $periodEnd),
+            'requests_in_period' => $requestsInPeriod,
             'pending'      => $pendingId !== null
                 ? $requestModel->searchPaginated(statusId: $pendingId, page: 1, perPage: 1)['total']
                 : 0,
@@ -127,6 +141,7 @@ class DashboardController
             'stats'       => $stats,
             'requests'    => $requests,
             'period'      => $rawPeriod,
+            'dailyRequests' => $dailyRequests,
         ]);
     }
 
