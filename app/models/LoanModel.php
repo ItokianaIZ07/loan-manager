@@ -22,7 +22,12 @@ class LoanModel
         ?int $equipmentId = null,
         ?int $statusId = null,
         int $page = 1,
-        int $perPage = 10
+        int $perPage = 10,
+        string $search = '',
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        string $sortBy = 'created_at',
+        string $sortDir = 'DESC'
     ): array {
         $where = [];
         $params = [];
@@ -43,7 +48,40 @@ class LoanModel
             $params[':id_status'] = $statusId;
         }
 
+        if ($search !== '') {
+            $where[] = "(u.username LIKE :search_user OR u.first_name LIKE :search_first_name
+                         OR u.last_name LIKE :search_last_name
+                         OR EXISTS (SELECT 1 FROM " . TableNames::LOAN_ITEM . " search_li
+                                    INNER JOIN " . TableNames::EQUIPMENT . " search_e
+                                        ON search_e.id = search_li.id_equipment
+                                    WHERE search_li.id_loan = l.id AND search_e.name LIKE :search_equipment))";
+            $pattern = '%' . trim($search) . '%';
+            $params[':search_user'] = $pattern;
+            $params[':search_first_name'] = $pattern;
+            $params[':search_last_name'] = $pattern;
+            $params[':search_equipment'] = $pattern;
+        }
+
+        if ($dateFrom !== null) {
+            $where[] = "date(l.borrowed_at) >= :date_from";
+            $params[':date_from'] = $dateFrom;
+        }
+
+        if ($dateTo !== null) {
+            $where[] = "date(l.borrowed_at) <= :date_to";
+            $params[':date_to'] = $dateTo;
+        }
+
         $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+        $allowedSort = [
+            'id' => 'l.id',
+            'borrowed_at' => 'l.borrowed_at',
+            'due_at' => 'l.due_at',
+            'status' => 's.label',
+            'borrower' => 'u.last_name',
+        ];
+        $orderCol = $allowedSort[$sortBy] ?? 'l.created_at';
+        $orderDir = strtoupper($sortDir) === 'ASC' ? 'ASC' : 'DESC';
 
         $from = " FROM " . TableNames::LOAN . " l
                   INNER JOIN " . TableNames::LOAN_REQUEST . " r ON r.id = l.id_request
@@ -64,7 +102,7 @@ class LoanModel
                        (SELECT COUNT(*) FROM " . TableNames::RETURN_RECORD . " rr WHERE rr.id_loan = l.id) AS return_count
                 $from
                 $whereSql
-                ORDER BY l.created_at DESC, l.id DESC
+                ORDER BY $orderCol $orderDir, l.id DESC
                 LIMIT :limit OFFSET :offset";
 
         $stmt = $this->db->prepare($sql);

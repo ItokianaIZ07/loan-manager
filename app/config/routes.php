@@ -5,6 +5,7 @@ use App\Controllers\DashboardController;
 use app\controllers\EquipmentController;
 use app\controllers\LoanController;
 use App\Controllers\ManagementController;
+use App\Controllers\ProfileController;
 use App\Controllers\RequestController;
 use App\Controllers\ReturnController;
 use app\controllers\UserController;
@@ -76,6 +77,24 @@ $router->group('', function (Router $router) use ($app) {
         } else {
             $dashboardController->index();
         }
+    });
+
+    // =========================================================================
+    // Profil personnel (tout utilisateur connecté)
+    // =========================================================================
+    $router->get('/profile', function () use ($db) {
+        $user = AuthGuard::requireAuth($db);
+        (new ProfileController($db))->edit($user);
+    });
+
+    $router->post('/profile', function () use ($db) {
+        $user = AuthGuard::requireAuth($db);
+        (new ProfileController($db))->update($user);
+    });
+
+    $router->post('/profile/password', function () use ($db) {
+        $user = AuthGuard::requireAuth($db);
+        (new ProfileController($db))->updatePassword($user);
     });
 
     // Responsable matériel + admin
@@ -185,6 +204,11 @@ $router->group('', function (Router $router) use ($app) {
         $router->post('/@id:[0-9]+/restore', function (string $id) use ($app, $db) {
             AuthGuard::requireStaff($db);
             (new EquipmentController($app, $db))->restore((int) $id);
+        });
+
+        $router->post('/@id:[0-9]+/delete-permanently', function (string $id) use ($app, $db) {
+            AuthGuard::requireRole($db, 'ADMINISTRATEUR');
+            (new EquipmentController($app, $db))->deletePermanently((int) $id);
         });
     });
 
