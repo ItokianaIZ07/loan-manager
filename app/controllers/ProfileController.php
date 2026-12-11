@@ -69,6 +69,40 @@ class ProfileController
         Flight::redirect('/profile');
     }
 
+    public function updatePassword(array $user): void
+    {
+        $userId = (int) $user['id'];
+        $currentPassword = $_POST['current_password'] ?? '';
+        $newPassword = $_POST['new_password'] ?? '';
+        $confirmation = $_POST['password_confirmation'] ?? '';
+
+        if ($currentPassword === '' || !$this->userModel->verifyCurrentPassword($userId, $currentPassword)) {
+            $this->redirectWithError('Mot de passe actuel incorrect.');
+            return;
+        }
+
+        if (\strlen($newPassword) < 8) {
+            $this->redirectWithError('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+            return;
+        }
+
+        if ($newPassword !== $confirmation) {
+            $this->redirectWithError('Les nouveaux mots de passe ne correspondent pas.');
+            return;
+        }
+
+        if (!$this->userModel->updatePassword($userId, $newPassword)) {
+            $this->redirectWithError('Impossible de modifier votre mot de passe.');
+            return;
+        }
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $_SESSION['flash_success'] = 'Votre mot de passe a été modifié.';
+        Flight::redirect('/profile');
+    }
+
     private function redirectWithError(string $message): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {

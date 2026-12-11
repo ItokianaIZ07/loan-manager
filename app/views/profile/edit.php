@@ -32,3 +32,29 @@ require_once __DIR__ . '/../partials/helpers.php';
         <button class="btn btn-primary" type="submit">Enregistrer</button>
     </div>
 </form>
+
+<section class="card form-card" aria-labelledby="password-section-title">
+    <div class="card-body">
+        <p class="form-section" id="password-section-title">Changer le mot de passe</p>
+        <p class="text-muted mb-2">Saisissez votre mot de passe actuel et choisissez un mot de passe d’au moins 8 caractères.</p>
+        <form method="post" action="/profile/password">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="current_password">Mot de passe actuel <span class="req">*</span></label>
+                    <input id="current_password" type="password" name="current_password" required autocomplete="current-password">
+                </div>
+                <div class="field">
+                    <label for="new_password">Nouveau mot de passe <span class="req">*</span></label>
+                    <input id="new_password" type="password" name="new_password" minlength="8" required autocomplete="new-password">
+                </div>
+                <div class="field">
+                    <label for="password_confirmation">Confirmer le nouveau mot de passe <span class="req">*</span></label>
+                    <input id="password_confirmation" type="password" name="password_confirmation" minlength="8" required autocomplete="new-password">
+                </div>
+            </div>
+            <div class="form-actions mt-2">
+                <button class="btn btn-primary" type="submit">Changer le mot de passe</button>
+            </div>
+        </form>
+    </div>
+</section>
