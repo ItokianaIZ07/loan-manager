@@ -15,6 +15,7 @@ class NavigationTrail
 
     private const LABELS = [
         '/dashboard'         => 'Tableau de bord',
+        '/profile'           => 'Mon profil',
         '/equipments'        => 'Catalogue des équipements',
         '/equipments/create' => 'Nouvel équipement',
         '/loans'             => 'Emprunts',
