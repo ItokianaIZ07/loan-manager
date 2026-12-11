@@ -333,13 +333,22 @@ class LoanRequestModel
             throw new \InvalidArgumentException('Date de demande invalide.');
         }
 
+        return $this->countRequestedBetween($day, $day->modify('+1 day'));
+    }
+
+    public function countRequestedBetween(\DateTimeImmutable $start, \DateTimeImmutable $end): int
+    {
+        if ($end <= $start) {
+            throw new \InvalidArgumentException('La fin de période doit suivre son début.');
+        }
+
         $stmt = $this->db->prepare(
             "SELECT COUNT(*) FROM " . TableNames::LOAN_REQUEST . "
              WHERE requested_at >= :start_at AND requested_at < :end_at"
         );
         $stmt->execute([
-            ':start_at' => $day->format('Y-m-d H:i:s'),
-            ':end_at' => $day->modify('+1 day')->format('Y-m-d H:i:s'),
+            ':start_at' => $start->format('Y-m-d H:i:s'),
+            ':end_at' => $end->format('Y-m-d H:i:s'),
         ]);
         return (int) $stmt->fetchColumn();
     }
