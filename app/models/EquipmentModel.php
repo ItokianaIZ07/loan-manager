@@ -151,6 +151,14 @@ class EquipmentModel
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function getFilterOptions(): array
+    {
+        $stmt = $this->db->query(
+            "SELECT id, name FROM " . TableNames::EQUIPMENT . " ORDER BY name ASC"
+        );
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /** Crée l'équipement et, si $initialUnits > 0, autant d'unités (condition NEUF/BON, DISPONIBLE). */
     public function create(
         string $name,
@@ -249,6 +257,30 @@ class EquipmentModel
              WHERE id = :id AND archived_at IS NOT NULL"
         );
         return $stmt->execute([':id' => $id]) && $stmt->rowCount() > 0;
+    }
+
+    public function deletePermanently(int $id): bool
+    {
+        try {
+            $stmt = $this->db->prepare(
+                "DELETE FROM " . TableNames::EQUIPMENT . "
+                 WHERE id = :id AND archived_at IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM " . TableNames::EQUIPMENT_UNIT . " eu
+                                   WHERE eu.id_equipment = :unit_equipment_id)
+                   AND NOT EXISTS (SELECT 1 FROM " . TableNames::LOAN_REQUEST_ITEM . " ri
+                                   WHERE ri.id_equipment = :request_equipment_id)
+                   AND NOT EXISTS (SELECT 1 FROM " . TableNames::LOAN_ITEM . " li
+                                   WHERE li.id_equipment = :loan_equipment_id)"
+            );
+            return $stmt->execute([
+                ':id' => $id,
+                ':unit_equipment_id' => $id,
+                ':request_equipment_id' => $id,
+                ':loan_equipment_id' => $id,
+            ]) && $stmt->rowCount() > 0;
+        } catch (PDOException $e) {
+            return false;
+        }
     }
 
     public function getDashboardStats(): array

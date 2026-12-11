@@ -71,6 +71,11 @@
   /* ---------- Modales (dialog natif) ---------- */
   var confirmDialog = $("#confirm-dialog");
   function openDialog(d) { if (d && typeof d.showModal === "function" && !d.open) d.showModal(); }
+  $$("dialog[data-open]").forEach(function (dialog) {
+    openDialog(dialog);
+    var first = dialog.querySelector("textarea, input:not([type=hidden])");
+    if (first) first.focus();
+  });
   document.addEventListener("click", function (e) {
     var opener = e.target.closest("[data-modal-open]");
     if (opener) {
@@ -91,6 +96,17 @@
 
   /* ---------- Confirmation avant envoi (data-confirm) ---------- */
   var pendingForm = null, pendingSubmitter = null;
+  function lockSubmit(form, button) {
+    if (form.__submitting) return false;
+    form.__submitting = true;
+    if (button) {
+      button.__originalHtml = button.innerHTML;
+      button.__originalDisabled = button.disabled;
+      button.textContent = button.getAttribute("data-loading-label") || "Traitement en cours…";
+      button.disabled = true;
+    }
+    return true;
+  }
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (form.__confirmed || !form.hasAttribute("data-confirm") || !confirmDialog) return;
@@ -113,7 +129,10 @@
         var h = document.createElement("input");
         h.type = "hidden"; h.name = pendingSubmitter.name; h.value = pendingSubmitter.value; f.appendChild(h);
       }
-      f.__confirmed = true; confirmDialog.close(); f.submit();
+      f.__confirmed = true;
+      lockSubmit(f, pendingSubmitter || f.querySelector("button[type=submit], button:not([type])"));
+      confirmDialog.close();
+      f.submit();
     });
     confirmDialog.addEventListener("close", function () { pendingForm = null; pendingSubmitter = null; });
   }
@@ -122,10 +141,28 @@
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (e.defaultPrevented || form.hasAttribute("data-live-filter") || form.hasAttribute("data-no-loading")) return;
+    if (form.method.toLowerCase() === "post") {
+      if (!lockSubmit(form, e.submitter || form.querySelector("button[type=submit], button:not([type])"))) {
+        e.preventDefault();
+        return;
+      }
+    }
     var btn = e.submitter || form.querySelector("button[type=submit], button:not([type])");
     if (btn && btn.classList) setTimeout(function () { btn.classList.add("is-loading"); }, 0);
   });
-  window.addEventListener("pageshow", function () { $$(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); }); });
+  window.addEventListener("pageshow", function () {
+    $$(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); });
+    $$("form[method=post]").forEach(function (form) {
+      form.__submitting = false;
+      var btn = form.querySelector("button[type=submit], button:not([type])");
+      if (btn && btn.__originalHtml !== undefined) {
+        btn.innerHTML = btn.__originalHtml;
+        btn.disabled = btn.__originalDisabled;
+        delete btn.__originalHtml;
+        delete btn.__originalDisabled;
+      }
+    });
+  });
 
   /* ---------- Envoi automatique d'un select ---------- */
   document.addEventListener("change", function (e) {

@@ -27,7 +27,49 @@ class RequestController
     {
         $isAdmin = ($user['role_label'] ?? '') === 'ADMINISTRATEUR';
         $model = new LoanRequestModel($this->db);
-        $requests = $model->searchPaginated($isAdmin ? null : (int) $user['id'], null, 1, 100)['items'];
+        $statusModel = new RequestStatusModel($this->db);
+        $requestStatuses = $statusModel->getAll();
+        $equipmentOptions = (new EquipmentModel($this->db))->getFilterOptions();
+
+        $rawStatus = $_GET['status'] ?? '';
+        $statusId = \is_scalar($rawStatus) && ctype_digit((string) $rawStatus)
+            ? (int) $rawStatus
+            : null;
+        if ($statusId !== null && !\in_array($statusId, array_column($requestStatuses, 'id'), false)) {
+            $statusId = null;
+        }
+
+        $rawEquipment = $_GET['equipment'] ?? '';
+        $equipmentId = \is_scalar($rawEquipment) && ctype_digit((string) $rawEquipment)
+            ? (int) $rawEquipment
+            : null;
+        if ($equipmentId !== null && !\in_array($equipmentId, array_column($equipmentOptions, 'id'), false)) {
+            $equipmentId = null;
+        }
+
+        $search = \is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
+        $dateFrom = \is_string($_GET['from'] ?? null) && $this->isDate($_GET['from']) ? $_GET['from'] : null;
+        $dateTo = \is_string($_GET['to'] ?? null) && $this->isDate($_GET['to']) ? $_GET['to'] : null;
+        $sortBy = \is_string($_GET['sort'] ?? null) ? $_GET['sort'] : 'requested_at';
+        $sortDir = \is_string($_GET['dir'] ?? null) ? strtoupper($_GET['dir']) : 'DESC';
+        $page = \is_string($_GET['page'] ?? null) && ctype_digit($_GET['page'])
+            ? max(1, (int) $_GET['page'])
+            : 1;
+        $perPage = 10;
+
+        $pagination = $model->searchPaginated(
+            $isAdmin ? null : (int) $user['id'],
+            $statusId,
+            $page,
+            $perPage,
+            $equipmentId,
+            $search,
+            $dateFrom,
+            $dateTo,
+            $sortBy,
+            $sortDir
+        );
+        $requests = $pagination['items'];
 
         foreach ($requests as &$request) {
             $requestItems = $model->getItemsByRequestId((int) $request['id']);
@@ -47,17 +89,37 @@ class RequestController
             'currentUser' => $user,
             'requests' => $requests,
             'isAdmin' => $isAdmin,
+            'page' => $pagination['page'],
+            'totalPages' => $pagination['total_pages'],
+            'total' => $pagination['total'],
+            'filters' => [
+                'search' => $search,
+                'status' => $statusId === null ? '' : (string) $statusId,
+                'equipment' => $equipmentId === null ? '' : (string) $equipmentId,
+                'from' => $dateFrom ?? '',
+                'to' => $dateTo ?? '',
+                'sort' => $sortBy,
+                'dir' => $sortDir === 'ASC' ? 'ASC' : 'DESC',
+            ],
+            'requestStatuses' => $requestStatuses,
+            'equipmentOptions' => $equipmentOptions,
         ]);
     }
 
     public function create(array $user): void
     {
+        $oldInput = $_SESSION['request_form_data'] ?? [];
+        $errors = $_SESSION['request_form_errors'] ?? [];
+        unset($_SESSION['request_form_data'], $_SESSION['request_form_errors']);
+
         render_page('requests/create.php', [
             'title' => 'Nouvelle demande',
             'pageHeading' => 'Nouvelle demande',
             'currentUser' => $user,
             'equipments' => (new EquipmentModel($this->db))->getBorrowableEquipment(),
             'minDate' => date('Y-m-d'),
+            'oldInput' => $oldInput,
+            'errors' => $errors,
         ]);
     }
 
@@ -68,11 +130,27 @@ class RequestController
         $returnDate = \is_string($_POST['expected_return_date'] ?? null) ? trim($_POST['expected_return_date']) : '';
         $rawItems = $_POST['items'] ?? [];
 
-        if ($reason === '' || \strlen($reason) > 2000 ||
-            !$this->isDate($desiredDate) || !$this->isDate($returnDate) ||
-            $desiredDate < date('Y-m-d') || $returnDate <= $desiredDate ||
-            !\is_array($rawItems) || \count($rawItems) === 0) {
-            $this->fail('/requests/create', 'Vérifiez le motif, les dates et les équipements demandés.');
+        $errors = [];
+        if ($reason === '') {
+            $errors['reason'] = 'Le motif est obligatoire.';
+        } elseif (\strlen($reason) > 2000) {
+            $errors['reason'] = 'Le motif ne peut pas dépasser 2000 caractères.';
+        }
+        if (!$this->isDate($desiredDate)) {
+            $errors['desired_borrow_date'] = 'Saisissez une date d’emprunt valide.';
+        } elseif ($desiredDate < date('Y-m-d')) {
+            $errors['desired_borrow_date'] = 'La date souhaitée ne peut pas être dans le passé.';
+        }
+        if (!$this->isDate($returnDate)) {
+            $errors['expected_return_date'] = 'Saisissez une date de retour valide.';
+        } elseif ($this->isDate($desiredDate) && $returnDate <= $desiredDate) {
+            $errors['expected_return_date'] = 'Le retour doit être prévu après la date d’emprunt.';
+        }
+        if (!\is_array($rawItems) || \count($rawItems) === 0) {
+            $errors['items'] = 'Ajoutez au moins un équipement à la demande.';
+        }
+        if ($errors !== []) {
+            $this->fail('/requests/create', 'Vérifiez les champs signalés.', $errors);
             return;
         }
 
@@ -80,7 +158,9 @@ class RequestController
         $items = [];
         foreach ($rawItems as $rawItem) {
             if (!\is_array($rawItem)) {
-                $this->fail('/requests/create', 'La liste des équipements est invalide.');
+                $this->fail('/requests/create', 'La liste des équipements est invalide.', [
+                    'items' => 'Une ligne de matériel est invalide.',
+                ]);
                 return;
             }
             $rawEquipmentId = $rawItem['id_equipment'] ?? null;
@@ -90,7 +170,9 @@ class RequestController
             $equipment = $equipmentId ? $equipmentModel->getById((int) $equipmentId) : null;
             if (!$equipment || !$quantity || $quantity < 1 ||
                 $quantity > (int) $equipment['available_quantity']) {
-                $this->fail('/requests/create', 'Un équipement est indisponible ou sa quantité dépasse le stock disponible.');
+                $this->fail('/requests/create', 'Un équipement est indisponible ou sa quantité dépasse le stock disponible.', [
+                    'items' => 'Vérifiez que chaque équipement est disponible et que sa quantité ne dépasse pas le stock.',
+                ]);
                 return;
             }
             $items[(int) $equipmentId] = ($items[(int) $equipmentId] ?? 0) + (int) $quantity;
@@ -99,7 +181,9 @@ class RequestController
         foreach ($items as $equipmentId => $quantity) {
             $equipment = $equipmentModel->getById((int) $equipmentId);
             if (!$equipment || $quantity > (int) $equipment['available_quantity']) {
-                $this->fail('/requests/create', 'La quantité demandée dépasse le stock disponible.');
+                $this->fail('/requests/create', 'La quantité demandée dépasse le stock disponible.', [
+                    'items' => 'La quantité cumulée dépasse le stock disponible.',
+                ]);
                 return;
             }
         }
@@ -152,6 +236,8 @@ class RequestController
         $request['requested_at'] = date('d/m/Y H:i', strtotime($request['requested_at']));
         $request['items'] = $model->getItemsByRequestId($id);
         $request['loan_id'] = ($loan = (new LoanModel($this->db))->getByRequestId($id)) ? (int) $loan['id'] : null;
+        $decisionForm = $_SESSION['request_decision_form'][$id] ?? ['reason' => '', 'error' => null];
+        unset($_SESSION['request_decision_form'][$id]);
 
         render_page('requests/show.php', [
             'title' => 'Demande #' . $id,
@@ -159,6 +245,8 @@ class RequestController
             'currentUser' => $user,
             'request' => $request,
             'isAdmin' => ($user['role_label'] ?? '') === 'ADMINISTRATEUR',
+            'rejectionReason' => $decisionForm['reason'],
+            'rejectionError' => $decisionForm['error'],
         ]);
     }
 
@@ -214,8 +302,18 @@ class RequestController
             $reasonValue = $_POST['rejection_reason'] ?? null;
             $reason = \is_string($reasonValue) ? trim($reasonValue) : '';
             $rejectedStatus = (new RequestStatusModel($this->db))->getByName('REFUSEE');
-            if (!$rejectedStatus || \strlen($reason) > 1000 ||
-                !$requestModel->reject($id, (int) $rejectedStatus['id'], $reason)) {
+            if ($reason === '' || \strlen($reason) > 1000) {
+                $_SESSION['request_decision_form'][$id] = [
+                    'reason' => $reason,
+                    'error' => $reason === ''
+                        ? 'Le motif du refus est obligatoire.'
+                        : 'Le motif ne peut pas dépasser 1 000 caractères.',
+                ];
+                $_SESSION['flash_error'] = 'Vérifiez le motif du refus.';
+                $this->app->redirect('/requests/' . $id);
+                return;
+            }
+            if (!$rejectedStatus || !$requestModel->reject($id, (int) $rejectedStatus['id'], $reason)) {
                 $this->fail('/requests/manage', 'Indiquez un motif de refus et vérifiez que la demande est toujours en attente.');
                 return;
             }
@@ -308,9 +406,33 @@ class RequestController
         return $date !== false && $date->format('Y-m-d') === $value;
     }
 
-    private function fail(string $url, string $message): void
+    private function fail(string $url, string $message, array $errors = []): void
     {
         $_SESSION['flash_error'] = $message;
+        if ($url === '/requests/create') {
+            $items = [];
+            $rawItems = $_POST['items'] ?? [];
+            if (\is_array($rawItems)) {
+                foreach ($rawItems as $item) {
+                    if (!\is_array($item)) {
+                        continue;
+                    }
+                    $equipmentId = $item['id_equipment'] ?? '';
+                    $quantity = $item['quantity'] ?? '';
+                    $items[] = [
+                        'id_equipment' => \is_scalar($equipmentId) ? (string) $equipmentId : '',
+                        'quantity' => \is_scalar($quantity) ? (string) $quantity : '',
+                    ];
+                }
+            }
+            $_SESSION['request_form_data'] = [
+                'reason' => \is_string($_POST['reason'] ?? null) ? $_POST['reason'] : '',
+                'desired_borrow_date' => \is_string($_POST['desired_borrow_date'] ?? null) ? $_POST['desired_borrow_date'] : '',
+                'expected_return_date' => \is_string($_POST['expected_return_date'] ?? null) ? $_POST['expected_return_date'] : '',
+                'items' => $items,
+            ];
+            $_SESSION['request_form_errors'] = $errors;
+        }
         $this->app->redirect($url);
     }
 }

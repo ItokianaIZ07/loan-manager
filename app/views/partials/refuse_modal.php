@@ -1,7 +1,7 @@
 <?php require_once __DIR__ . '/helpers.php'; ?>
 <?php /* Le JS (data-modal-open + data-action) fixe l'URL /requests/{id}/decision avant l'ouverture. */ ?>
-<dialog class="modal" id="refuse-modal" aria-labelledby="refuse-title">
-    <form method="post" action="">
+<dialog class="modal" id="refuse-modal" aria-labelledby="refuse-title" <?= !empty($rejectionError) ? 'data-open' : '' ?>>
+    <form method="post" action="" data-disable-on-submit>
         <div class="modal-header">
             <span class="modal-icon danger"><?= ui_icon('x', 'icon-lg') ?></span>
             <div>
@@ -12,7 +12,8 @@
         <div class="modal-body">
             <div class="field" style="margin-bottom:0">
                 <label for="refuse-reason">Motif du refus <span class="req">*</span></label>
-                <textarea id="refuse-reason" name="rejection_reason" rows="3" maxlength="1000" required placeholder="Ex. Matériel indisponible sur la période demandée."></textarea>
+                <textarea id="refuse-reason" name="rejection_reason" rows="3" maxlength="1000" required placeholder="Ex. Matériel indisponible sur la période demandée." aria-invalid="<?= !empty($rejectionError) ? 'true' : 'false' ?>" <?= !empty($rejectionError) ? 'aria-describedby="refuse-reason-error"' : '' ?>><?= e((string) ($rejectionReason ?? '')) ?></textarea>
+                <?php if (!empty($rejectionError)): ?><p class="field-error" id="refuse-reason-error"><?= e((string) $rejectionError) ?></p><?php endif; ?>
             </div>
         </div>
         <div class="modal-footer">

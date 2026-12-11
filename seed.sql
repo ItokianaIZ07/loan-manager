@@ -11,7 +11,7 @@ INSERT INTO role (id, label) VALUES
  (1, 'ETUDIANT'),
  (2, 'ENSEIGNANT'),
  (3, 'RESPONSABLE_MATERIEL'),
- (4, 'ADMIN');
+ (4, 'ADMINISTRATEUR');
 
 INSERT INTO department (id, name, description) VALUES
  (1, 'Informatique',  'Département d''informatique et de réseaux'),
@@ -25,12 +25,12 @@ INSERT INTO category (id, name) VALUES
  (3, 'Sonorisation'),
  (4, 'Laboratoire');
 
-INSERT INTO request_status (id, name) VALUES
+INSERT OR IGNORE INTO request_status (id, name) VALUES
  (1, 'EN_ATTENTE'),
  (2, 'ACCEPTEE'),
  (3, 'REFUSEE');
 
-INSERT INTO loan_status (id, label) VALUES
+INSERT OR IGNORE INTO loan_status (id, label) VALUES
  (1, 'EN_COURS'),
  (2, 'TERMINE');
 
