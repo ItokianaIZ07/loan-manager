@@ -3,13 +3,20 @@ require_once __DIR__ . '/../partials/helpers.php';
 
 $stats = $stats ?? [];
 $requests = $requests ?? [];
+$period = $period ?? 'today';
 $late = (int) ($stats['late_loans'] ?? 0);
 
 // Indicateurs de la version de référence : $stats['equipment'|'available'|'pending'|'active_loans'].
+$periodLabels = [
+    'today' => ['Demandes du jour', 'Déposées aujourd’hui'],
+    '7d' => ['Demandes (7 jours)', 'Déposées sur les 7 derniers jours'],
+    '30d' => ['Demandes (30 jours)', 'Déposées sur les 30 derniers jours'],
+];
+$requestPeriodLabel = $periodLabels[$period] ?? $periodLabels['today'];
 $cards = [
     ['Équipements',        (int) ($stats['equipment'] ?? 0),    'box',          'blue',   'Modèles au catalogue',     '/equipments'],
     ['Disponibles',        (int) ($stats['available'] ?? 0),    'check-circle', 'green',  'Prêts à être empruntés',   '/equipments?available=1'],
-    ['Demandes du jour',   (int) ($stats['today_requests'] ?? 0), 'calendar',    'blue',   'Déposées aujourd’hui',     '/requests'],
+    [$requestPeriodLabel[0], (int) ($stats['requests_in_period'] ?? 0), 'calendar', 'blue', $requestPeriodLabel[1], '/requests'],
     ['Demandes en attente', (int) ($stats['pending'] ?? 0),     'clipboard',    'orange', 'En attente de décision',   '/requests/manage'],
     ['Emprunts actifs',    (int) ($stats['active_loans'] ?? 0), 'repeat',       'purple', $late > 0 ? $late . ' en retard' : 'Prêts en cours', '/loans'],
 ];
@@ -28,6 +35,15 @@ $totalUnits = max(1, (int) ($unitTotalSum ?? 0));
         <p class="subtitle">Suivez les équipements, les demandes et les emprunts de l'université.</p>
     </div>
     <div class="page-actions">
+        <form class="dashboard-period-filter" method="get" action="/dashboard">
+            <label for="dashboard-period">Période des demandes</label>
+            <select class="select" id="dashboard-period" name="period" data-autosubmit>
+                <option value="today" <?= $period === 'today' ? 'selected' : '' ?>>Aujourd’hui</option>
+                <option value="7d" <?= $period === '7d' ? 'selected' : '' ?>>7 derniers jours</option>
+                <option value="30d" <?= $period === '30d' ? 'selected' : '' ?>>30 derniers jours</option>
+            </select>
+            <noscript><button class="btn btn-secondary" type="submit">Appliquer</button></noscript>
+        </form>
         <a class="btn btn-secondary" href="/returns/create"><?= ui_icon('return') ?> Enregistrer un retour</a>
         <a class="btn btn-primary" href="/equipments/create"><?= ui_icon('plus') ?> Ajouter un équipement</a>
     </div>
